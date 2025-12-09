@@ -1,0 +1,199 @@
+/**
+ * Toast Notification Styles
+ * 
+ * CSS Module for the toast notification system.
+ * All classes are scoped to prevent conflicts with other components.
+ * 
+ * Design System:
+ * - Success: Green (#10b981)
+ * - Error: Red (#ef4444)
+ * - Warning: Orange (#f59e0b)
+ * - Info: Blue (#3b82f6)
+ */
+
+/* ============================================
+   CONTAINER
+   Fixed position container for toast stack
+   ============================================ */
+
+.toastContainer {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 9999; /* Ensure toasts appear above all content */
+  display: flex;
+  flex-direction: column;
+  gap: 12px; /* Space between multiple toasts */
+  pointer-events: none; /* Allow clicks through container */
+}
+
+/* ============================================
+   TOAST BASE
+   Common styles for all toast types
+   ============================================ */
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 320px;
+  max-width: 480px;
+  padding: 16px 20px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 
+    0 10px 40px rgba(0, 0, 0, 0.15), 
+    0 4px 12px rgba(0, 0, 0, 0.1); /* Elevated shadow for prominence */
+  pointer-events: auto; /* Enable interactions with toast */
+  animation: slideIn 0.3s ease-out;
+  border-left: 4px solid; /* Color indicator on left edge */
+}
+
+/* Slide-in animation from right */
+@keyframes slideIn {
+  from {
+    transform: translateX(400px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* ============================================
+   TOAST TYPE VARIANTS
+   Different colors for each notification type
+   ============================================ */
+
+.toast.success {
+  border-left-color: #10b981; /* Green */
+}
+
+.toast.error {
+  border-left-color: #ef4444; /* Red */
+}
+
+.toast.warning {
+  border-left-color: #f59e0b; /* Orange */
+}
+
+.toast.info {
+  border-left-color: #3b82f6; /* Blue */
+}
+
+/* ============================================
+   ICON
+   Circular icon badge on the left
+   ============================================ */
+
+.icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%; /* Circular shape */
+  font-weight: 700;
+  font-size: 16px;
+  flex-shrink: 0; /* Prevent icon from shrinking */
+}
+
+/* Icon color variants - match toast type */
+.success .icon {
+  background: #d1fae5; /* Light green background */
+  color: #065f46; /* Dark green text */
+}
+
+.error .icon {
+  background: #fee2e2; /* Light red background */
+  color: #991b1b; /* Dark red text */
+}
+
+.warning .icon {
+  background: #fef3c7; /* Light orange background */
+  color: #92400e; /* Dark orange text */
+}
+
+.info .icon {
+  background: #dbeafe; /* Light blue background */
+  color: #1e40af; /* Dark blue text */
+}
+
+/* ============================================
+   MESSAGE
+   Main text content area
+   ============================================ */
+
+.message {
+  flex: 1; /* Take up remaining space */
+  color: #1f2937; /* Dark gray for readability */
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5; /* Better readability */
+  word-break: break-word; /* Handle long words gracefully */
+}
+
+/* ============================================
+   CLOSE BUTTON
+   Manual dismiss button
+   ============================================ */
+
+.closeBtn {
+  background: transparent;
+  border: none;
+  color: #9ca3af; /* Light gray */
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+  flex-shrink: 0; /* Prevent button from shrinking */
+}
+
+/* Hover effect for close button */
+.closeBtn:hover {
+  background: #f3f4f6; /* Light gray background */
+  color: #374151; /* Darker text */
+}
+
+/* Focus state for accessibility */
+.closeBtn:focus {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ============================================
+   RESPONSIVE DESIGN
+   Adjustments for mobile devices
+   ============================================ */
+
+@media (max-width: 640px) {
+  .toastContainer {
+    top: 16px;
+    right: 16px;
+    left: 16px; /* Full width on mobile */
+  }
+
+  .toast {
+    min-width: auto; /* Allow toast to shrink */
+    width: 100%; /* Full width on mobile */
+  }
+}
+
+/* ============================================
+   ACCESSIBILITY
+   Reduced motion for users who prefer it
+   ============================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none; /* Disable animation */
+  }
+}
