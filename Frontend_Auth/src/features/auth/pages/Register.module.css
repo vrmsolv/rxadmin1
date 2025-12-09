@@ -1,0 +1,482 @@
+/* Register.module.css */
+
+/* Global styles that affect html/body */
+:global(html),
+:global(body) {
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  height: 100vh;
+  width: 100vw;
+}
+
+/* Main Content Styling */
+.registerContent {
+  position: fixed;
+  overflow: hidden;
+  min-height: 100vh;
+  max-height: 100vh;
+  width: 100vw;
+  max-width: 100vw;
+  top: 0;
+  left: 0;
+}
+
+/* Background animated gradient */
+.registerBackground {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(225deg, #22aff5 2.8%, #41d4c5 50%, #62f797 97.8%);
+  background-size: 400% 400%;
+  animation: gradientShift 15s ease infinite;
+  z-index: 0;
+}
+
+@keyframes gradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* Flowing waves overlay */
+.flowingWaves {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse at 20% 50%, #22aff577 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, #62f79672 0%, transparent 50%),
+    radial-gradient(ellipse at 40% 80%, #2f3b523a 0%, transparent 50%);
+  animation: waveFlow 60s ease-in-out infinite;
+}
+
+@keyframes waveFlow {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  33% {
+    transform: translateY(-20px) scale(1.05);
+  }
+  66% {
+    transform: translateY(10px) scale(0.95);
+  }
+}
+
+/* Grid Layout */
+.registerGrid {
+  min-height: 100vh;
+  max-height: 100vh;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 100vw;
+  overflow: hidden;
+}
+
+.registerRow {
+  min-height: 100vh;
+  max-height: 100vh;
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Left Panel - Logo Section */
+.leftPanel {
+  background: rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(15px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 60px 40px;
+  position: relative;
+  overflow: hidden;
+  width: 42%;
+  flex-shrink: 0;
+  max-height: 100vh;
+  box-sizing: border-box;
+}
+
+.hospitalLogo {
+  width: 100%;
+  max-width: 450px;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.logoImage {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+/* Right Panel - Registration Form */
+.rightPanel {
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 40px 60px;
+  position: relative;
+  width: 58%;
+  flex-shrink: 0;
+  overflow: hidden;
+  max-height: 100vh;
+  box-sizing: border-box;
+}
+
+/* Brand Logo */
+.brandSection {
+  position: absolute;
+  top: 40px;
+  right: 60px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.massLogo {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.massLogo img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.brandText {
+  font-size: 20px;
+  font-weight: 600;
+  color: #333;
+}
+
+/* Welcome Section */
+.welcomeSection {
+  text-align: center;
+  margin-bottom: 30px;
+  max-width: 400px;
+  width: 100%;
+}
+
+.welcomeTitle {
+  font-size: 48px;
+  font-weight: 300;
+  margin: 0 0 20px 0;
+  color: #1a1a1a;
+  letter-spacing: -1px;
+}
+
+.welcomeSubtitle {
+  font-size: 16px;
+  color: #666;
+  margin: 0;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+/* Form Container */
+.registerFormContainer {
+  max-width: 400px;
+  width: 100%;
+}
+
+/* Input Groups */
+.inputGroup {
+  margin-bottom: 16px;
+  min-height: 78px;
+}
+
+.inputLabel {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 8px;
+}
+
+.inputWrapper {
+  position: relative;
+  min-height: 60px;
+}
+
+.styledInput {
+  width: 100%;
+  padding: 16px 20px;
+  padding-right: 3rem;
+  border: 2px solid #e5e5e5;
+  border-radius: 12px;
+  font-size: 16px;
+  background: #fafafa;
+  color: #333;
+  transition: all 0.3s ease;
+  box-sizing: border-box;
+}
+
+.styledInput:focus {
+  outline: none;
+  border-color: #4ecdc4;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.1);
+}
+
+.styledInput::placeholder {
+  color: #999;
+}
+
+/* Password Toggle */
+.passwordToggle {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #999;
+  font-size: 20px;
+  padding: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.passwordToggle:hover {
+  color: #333;
+}
+
+/* Register Button */
+.registerButton {
+  max-width: 400px;
+  width: 100%;
+  padding: 18px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  margin-bottom: 16px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  background: radial-gradient(ellipse at 20% 50%, #22aff577 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, #62f79672 0%, transparent 50%),
+    radial-gradient(ellipse at 40% 80%, #2f3b523a 0%, transparent 50%),
+    linear-gradient(225deg, #22aff5 2.8%, #41d4c5 50%, #62f797 97.8%);
+  min-height: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.registerButton:hover {
+  transform: scale(1.01);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  border: 2px solid #ffffff99;
+}
+
+.registerButton:active {
+  transform: translateY(0);
+}
+
+.registerButton:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.loadingContent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.loadingContent span {
+  line-height: 20px;
+}
+
+/* Spinner */
+.spinner {
+  border: 4px solid rgba(59, 130, 246, 0.3) !important;
+  border-top: 4px solid #3b82f6 !important;
+  border-radius: 50% !important;
+  width: 28px !important;
+  height: 28px !important;
+  animation: spin 0.8s linear infinite !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+/* Login Link */
+.loginLink {
+  text-align: center;
+  margin-top: 12px;
+}
+
+.loginLink p {
+  font-size: 14px;
+  color: #666;
+  margin: 0;
+}
+
+.loginLink a {
+  color: #333;
+  text-decoration: none;
+  font-weight: 600;
+  transition: color 0.3s ease;
+}
+
+.loginLink a:hover {
+  color: #4ecdc4;
+  text-decoration: underline;
+}
+
+/* Highlight invalid input */
+.styledInput.error {
+  border-color: #ef4444;
+  background: #fff5f5;
+}
+
+/* Error message text */
+.errorMessageL {
+  position: absolute;
+  font-size: 13px;
+  color: #ef4444;
+  top: 48px;
+  animation: fadeIn 0.3s ease;
+  left: 0;
+  right: 0;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Responsive Design */
+@media (max-width: 992px) {
+  .leftPanel {
+    width: 40%;
+    padding: 40px 30px;
+  }
+
+  .rightPanel {
+    width: 60%;
+    padding: 40px 40px;
+  }
+
+  .brandSection {
+    top: 20px;
+    right: 40px;
+  }
+
+  .welcomeTitle {
+    font-size: 42px;
+  }
+}
+
+@media (max-width: 768px) {
+  .registerRow {
+    flex-direction: column;
+  }
+
+  .leftPanel {
+    width: 100%;
+    min-height: 30vh;
+    padding: 40px 30px;
+    text-align: center;
+    align-items: center;
+  }
+
+  .hospitalLogo {
+    max-width: 300px;
+  }
+
+  .rightPanel {
+    width: 100%;
+    min-height: 70vh;
+    padding: 40px 30px;
+  }
+
+  .brandSection {
+    position: static;
+    margin-bottom: 30px;
+  }
+
+  .welcomeSection {
+    margin-bottom: 30px;
+  }
+
+  .welcomeTitle {
+    font-size: 36px;
+  }
+}
+
+@media (max-width: 480px) {
+  .leftPanel {
+    padding: 30px 20px;
+    min-height: 25vh;
+  }
+
+  .hospitalLogo {
+    max-width: 250px;
+  }
+
+  .rightPanel {
+    padding: 30px 20px;
+  }
+
+  .welcomeTitle {
+    font-size: 32px;
+  }
+
+  .styledInput {
+    font-size: 16px;
+  }
+}
