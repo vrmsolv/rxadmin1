@@ -1,5 +1,5 @@
 {
-  "name": "@massrx/shared",
+  "name": "@massrx/core",
   "version": "1.0.0",
   "main": "frontend/src/index.ts",
   "types": "frontend/src/index.ts"
