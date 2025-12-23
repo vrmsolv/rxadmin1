@@ -1,6 +1,6 @@
 {
   "name": "@massrx/shared",
   "version": "1.0.0",
-  "main": "Frontend_Auth/src/index.ts",
-  "types": "Frontend_Auth/src/index.ts"
+  "main": "frontend/src/index.ts",
+  "types": "frontend/src/index.ts"
 }
