@@ -16,7 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.0.0] - 2024-12-22
+## [1.5.0] - 2024-12-23
+
+### Added
+- Barrel exports (index.ts files) for cleaner imports
+- Module status field support
+
+### Changed
+- Reorganized folder structure
+- Improved documentation with daily workflow
 
 ### Added
 
@@ -61,6 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Environment variable setup
 - ESLint configuration
 
+## [1.0.0] - 2024-12-22
+
+### Initial Development
 ---
 
 ## Version Guidelines
