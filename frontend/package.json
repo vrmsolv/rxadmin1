@@ -1,6 +1,6 @@
 {
   "name": "@massrx/core",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "description": "MassRx Core - Authentication, Module Landing & Shared Components",
   "type": "module",
   "scripts": {

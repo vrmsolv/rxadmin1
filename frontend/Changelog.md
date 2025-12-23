@@ -7,7 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Planned
+- Auth page refactoring with shared layout components
+- Redis caching for license checks
+- Maintenance mode functionality
+
+---
+
 ## [1.0.0] - 2024-12-22
+
+### Added
+
+#### Authentication
+- Login page with email/password
+- Registration page with form validation
+- Forgot Password flow
+- Reset Password flow
+- MFA verification page
+- MFA enrollment page
+- AuthLayout shared component
+- CapsLockWarning component
+- PasswordStrengthIndicator component
+
+#### Module Landing
+- ModuleLanding page with license-based access
+- ModuleCard component
+- ModuleGrid component
+- TextFlip animation component
+- useModules hook
+
+#### Shared Components
+- Toast notification system
+- ProtectedRoute for route-level auth
+- LoadingSkeleton for loading states
+- OfflineIndicator for network status
+
+#### Contexts
+- AuthContext for authentication state management
+- LicenseContext for module licensing
+
+#### Services
+- client.ts (API client with fetch wrapper)
+- authService.ts (authentication API calls)
+- mfaService.ts (MFA API calls)
+- licenseService.ts (license verification)
+- moduleService.ts (module data fetching)
+
+#### Configuration
+- Vite build configuration
+- TypeScript configuration with path aliases
+- Environment variable setup
+- ESLint configuration
+
+---
 
 ## Version Guidelines
 

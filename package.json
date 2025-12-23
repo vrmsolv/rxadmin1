@@ -1,6 +1,12 @@
 {
   "name": "@massrx/core",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "main": "frontend/src/index.ts",
-  "types": "frontend/src/index.ts"
+  "types": "frontend/src/index.ts",
+  "peerDependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.22.0",
+    "lucide-react": "^0.344.0"
+  }
 }
