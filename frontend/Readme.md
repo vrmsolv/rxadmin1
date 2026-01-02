@@ -544,6 +544,113 @@ git push origin v1.1.0
 
 ---
 
+## 🏷️ Git Tags
+
+### What Are Tags?
+
+Tags are snapshots of your code at a specific point. Unlike branches, tags don't change.
+
+| Concept | Changes over time? | Use for |
+|---------|-------------------|---------|
+| Branch (`main`) | Yes — every push updates it | Active development |
+| Tag (`v1.5.0`) | No — always points to same commit | Stable releases |
+
+### Creating Tags
+
+```bash
+# Create tag on current commit
+git tag v1.0.0
+
+# Push tag to GitHub
+git push origin v1.0.0
+
+# Create and push in one flow
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+### Viewing Tags
+
+```bash
+# List all tags
+git tag
+
+# Show tag details
+git show v1.0.0
+```
+
+### Using Tags in Other Projects
+
+```json
+// In package.json - specific version
+"@massrx/core": "github:massrx/rxadmin#v1.5.0"
+
+// Latest from main (no tag)
+"@massrx/core": "github:massrx/rxadmin"
+```
+
+### Deleting Tags (if needed)
+
+```bash
+# Delete local tag
+git tag -d v1.0.0
+
+# Delete remote tag
+git push origin --delete v1.0.0
+```
+
+### Tag Naming Convention
+
+| Type | Format | Example |
+|------|--------|---------|
+| Stable release | `vMAJOR.MINOR.PATCH` | `v1.5.0` |
+| Pre-release | `vMAJOR.MINOR.PATCH-label` | `v2.0.0-beta` |
+
+### When to Create Tags
+
+- ✅ After finishing a feature set
+- ✅ Before major refactoring
+- ✅ When other projects need stable dependency
+- ❌ Not for every small commit
+
+### Workflow Example
+
+```bash
+# 1. Finish your work
+git add .
+git commit -m "Add MFA improvements"
+git push
+
+# 2. Ready to release? Tag it
+git tag v1.6.0
+git push origin v1.6.0
+
+# 3. Continue working (tag stays frozen)
+git add .
+git commit -m "Start new feature"
+git push
+
+# v1.6.0 still points to MFA commit, not new feature
+```
+
+### Reverting to Tagged Version
+
+```bash
+# View code at specific tag
+git checkout v1.5.0
+
+# Go back to latest
+git checkout main
+```
+
+### Tags on GitHub
+
+1. Go to repository
+2. Click **"Releases"** (right sidebar)
+3. See all tags with download options
+4. Click **"Source code (zip)"** to download any version
+
+---
+
 ## 📌 Versioning
 
 ### Semantic Versioning: `MAJOR.MINOR.PATCH`

@@ -41,7 +41,7 @@ export default defineConfig({
       // },
       // Proxy static files to backend
       '/static': {
-        target: 'http://localhost:8000',
+        target: 'http://localhost:4000',
         changeOrigin: true,
         secure: false,
       },
