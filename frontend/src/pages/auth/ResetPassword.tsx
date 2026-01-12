@@ -16,7 +16,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { validatePasswordMatch, checkPasswordStrength } from '../../utils/validation';
@@ -158,7 +158,6 @@ const ResetPassword: React.FC = () => {
         }
       }
     } catch (err) {
-      console.error('Reset password error:', err);
       showError('Unable to connect. Please check your internet connection.');
     } finally {
       setIsLoading(false);

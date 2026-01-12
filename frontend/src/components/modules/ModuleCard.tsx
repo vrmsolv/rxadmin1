@@ -47,18 +47,24 @@ interface ModuleCardProps {
 }
 
 /**
- * PLACEHOLDER: Quick Stats Data
+ * Quick Stats Placeholder
+ *
+ * Stats are shown as "No data yet" until backend stats API is implemented.
+ *
+ * FUTURE IMPLEMENTATION:
+ * 1. Create statsService.ts to fetch per-module statistics
+ * 2. Add GET /api/modules/{name}/stats endpoint to backend
+ * 3. Pass real stats data via props or fetch in component
+ * 4. Update this constant to be fetched dynamically
+ *
+ * Example future response:
+ * { label: '12 pending requests', highlight: true }
+ *
+ * @see ModuleLanding.tsx showStats flag to enable/disable stats display
  */
-const MODULE_STATS: Record<string, ModuleStats> = {
-  rxasset: { label: '12 pending requests', highlight: true },
-  rxplan: { label: '3 active plans', highlight: false },
-  rxsimulate: { label: 'Last run: 2 days ago', highlight: false },
-  rxorder: { label: '8 orders pending', highlight: true },
-  rxdetect: { label: '2 anomalies detected', highlight: true },
-  rxuse: { label: '1,247 items tracked', highlight: false },
-  rxintegrate: { label: '5 systems connected', highlight: false },
-  rxadmin: { label: '3 pending approvals', highlight: true },
-  rxcatalog: { label: '892 items in catalog', highlight: true },
+const STATS_PLACEHOLDER: ModuleStats = {
+  label: 'No data yet',
+  highlight: false,
 };
 
 /**
@@ -132,9 +138,14 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
   // Visual state based on LICENSE only
   // Role check happens on click, not visually
   const isVisuallyActive = isLicensed;
-  
-  // Get stats for this module (placeholder)
-  const stats = MODULE_STATS[module.id];
+
+  /**
+   * Get stats for this module
+   *
+   * Currently returns placeholder. When stats API is implemented,
+   * this could fetch real data or receive stats via props.
+   */
+  const stats = STATS_PLACEHOLDER;
   
   /**
    * Handle card click - ALWAYS fires, parent handles access logic

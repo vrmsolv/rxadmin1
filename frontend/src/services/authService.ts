@@ -28,7 +28,44 @@
  * - logout() only clears localStorage, doesn't call backend
  */
 
-import { ApiClient, ApiResponse, User } from './client';
+import { ApiClient, User } from './client';
+
+// ===========================
+// Backend Response Types
+// ===========================
+
+/** Backend response for POST /login */
+interface LoginApiResponse {
+  success: boolean;
+  token?: string;
+  mfa_required?: boolean;
+  next?: string;
+  error?: string;
+  message?: string;
+}
+
+/** Backend response for POST /register */
+interface RegisterApiResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+}
+
+/** Backend response for POST /auth/forgot-password */
+interface ForgotPasswordApiResponse {
+  success: boolean;
+  message?: string;
+  emailFound?: boolean;
+  found?: boolean;
+  error?: string;
+}
+
+/** Backend response for POST /auth/reset-password */
+interface ResetPasswordApiResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+}
 
 // ===========================
 // Type Definitions
@@ -36,6 +73,9 @@ import { ApiClient, ApiResponse, User } from './client';
 
 /**
  * Login request payload
+ *
+ * Matches BE Pydantic model: LoginIn
+ * @see Backend/modules/common/routes/auth_api_fastapi.py
  */
 export interface LoginRequest {
   email: string;
@@ -44,6 +84,10 @@ export interface LoginRequest {
 
 /**
  * Register new user request
+ *
+ * Matches BE Pydantic model: RegisterIn
+ * Note: BE accepts client_id as int or string, FE sends string
+ * @see Backend/modules/common/routes/auth_api_fastapi.py
  */
 export interface RegisterRequest {
   email: string;
@@ -53,6 +97,9 @@ export interface RegisterRequest {
 
 /**
  * Password reset request payload
+ *
+ * Matches BE Pydantic model: ForgotPasswordIn
+ * @see Backend/modules/common/routes/auth_api_fastapi.py
  */
 export interface PasswordResetRequest {
   email: string;
@@ -60,6 +107,9 @@ export interface PasswordResetRequest {
 
 /**
  * Password reset confirmation payload
+ *
+ * Matches BE Pydantic model: ResetPasswordIn
+ * @see Backend/modules/common/routes/auth_api_fastapi.py
  */
 export interface PasswordResetConfirm {
   token: string;
@@ -176,11 +226,11 @@ export const authService = {
    * }
    */
   async login(email: string, password: string): Promise<LoginResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<LoginApiResponse>(
       '/login',
-      { 
-        email: email.trim(), 
-        password 
+      {
+        email: email.trim(),
+        password
       },
       false // Don't include auth header (not logged in yet)
     );
@@ -217,7 +267,7 @@ export const authService = {
    * }
    */
   async register(data: RegisterRequest): Promise<RegisterResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<RegisterApiResponse>(
       '/register',
       {
         email: data.email.trim(),
@@ -257,18 +307,25 @@ export const authService = {
    * }
    */
   async getCurrentUser(): Promise<CurrentUserResult> {
-    const response = await ApiClient.get<any>(
-      '/me',
-      true // Include auth header
-    );
+    // /me endpoint returns user fields directly in response body
+    // Type cast needed since ApiResponse doesn't include user fields
+    const response = await ApiClient.get<User>('/me', true) as unknown as {
+      success: boolean;
+      email?: string;
+      client_id?: string;
+      role?: 'admin' | 'director' | 'manager' | 'technician';
+      facility_id?: string;
+      manager_facilities?: string[];
+      assigned_technician?: string;
+      error?: string;
+    };
 
-    // ✅ FIXED: Extract user fields directly from response (not response.data)
+    // Extract user fields directly from response (not response.data)
     // ApiClient spreads API response fields into the result object
-    // So { email, role, ... } becomes { success: true, email, role, ... }
     const user: User | undefined = response.email ? {
       email: response.email,
-      client_id: response.client_id,
-      role: response.role,
+      client_id: response.client_id!,
+      role: response.role!,
       facility_id: response.facility_id,
       manager_facilities: response.manager_facilities,
       assigned_technician: response.assigned_technician
@@ -308,16 +365,16 @@ export const authService = {
    * }
    */
   async requestPasswordReset(email: string): Promise<PasswordResetRequestResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<ForgotPasswordApiResponse>(
       '/auth/forgot-password',
       { email: email.trim() },
       false // No auth required
     );
 
     return {
-      success: response.success || response.ok || false,
+      success: response.success || false,
       message: response.message,
-      emailFound: response.found,
+      emailFound: response.emailFound ?? response.found, // Support both old and new formats
       error: response.error
     };
   },
@@ -342,17 +399,17 @@ export const authService = {
    * }
    */
   async resetPassword(token: string, password: string): Promise<PasswordResetConfirmResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<ResetPasswordApiResponse>(
       '/auth/reset-password',
-      { 
-        token: token.trim(), 
-        password 
+      {
+        token: token.trim(),
+        password
       },
       false // No auth required
     );
 
     return {
-      success: response.success || response.ok || false,
+      success: response.success || false,
       message: response.message,
       error: response.error
     };
@@ -377,7 +434,6 @@ export const authService = {
    * - Manual logout needed
    */
   logout(): void {
-    console.log('[authService] Clearing auth tokens from localStorage');
     localStorage.removeItem('token');
     localStorage.removeItem('pendingToken'); // Token stored during MFA flow
   },

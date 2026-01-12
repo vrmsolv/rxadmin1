@@ -1,10 +1,10 @@
 /**
  * License Context
- * 
+ *
  * Manages license state and provides license utilities across the app.
- * 
- * Location: src/features/license/context/LicenseContext.tsx
- * 
+ *
+ * Location: src/contexts/LicenseContext.tsx
+ *
  * ============================================================================
  * PURPOSE
  * ============================================================================
@@ -12,19 +12,19 @@
  * - Provides `isLicensed(moduleName)` for quick license checks
  * - Handles loading and error states
  * - Refreshes licenses when needed
- * 
+ *
  * ============================================================================
  * USAGE
  * ============================================================================
  * ```tsx
  * // In component
  * const { isLicensed, licenses, loading } = useLicense();
- * 
+ *
  * if (isLicensed('RxAsset')) {
  *   // User has access to RxAsset
  * }
  * ```
- * 
+ *
  * ============================================================================
  * PROVIDER SETUP
  * ============================================================================
@@ -36,13 +36,13 @@
  *   </LicenseProvider>
  * </AuthProvider>
  * ```
- * 
+ *
  * ============================================================================
  * STATE MANAGEMENT
  * ============================================================================
  * Uses useReducer for atomic state updates (same pattern as AuthContext).
  * Licenses are fetched once on auth, then cached in state.
- * 
+ *
  * @module context/LicenseContext
  */
 
@@ -137,17 +137,11 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
    * Fetch licenses from API
    */
   const fetchLicenses = useCallback(async () => {
-    console.log('[LicenseContext] Fetching licenses');
     dispatch({ type: 'SET_LOADING', payload: true });
 
     const result = await licenseService.getModuleLicenses();
 
-    console.log('[LicenseContext] Service result:', result);
-
     if (result.success && result.data) {
-      console.log('[LicenseContext] Licenses loaded successfully');
-      console.log('[LicenseContext] License keys:', Object.keys(result.data));
-      console.log('[LicenseContext] License data:', result.data);
       dispatch({ type: 'SET_LICENSES', payload: result.data });
     } else {
       console.error('[LicenseContext] Failed to load licenses:', result.error);
@@ -166,17 +160,13 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   /**
    * Check if a module is licensed
-   * 
+   *
    * @param moduleName - Module name (case-insensitive matching attempted)
    * @returns true if licensed, false otherwise
    */
   const isLicensed = useCallback((moduleName: string): boolean => {
-    console.log(`[LicenseContext] Checking license for: "${moduleName}"`);
-    console.log('[LicenseContext] Available licenses:', state.licenses);
-    
     // Direct match first
     if (state.licenses[moduleName] !== undefined) {
-      console.log(`[LicenseContext] Direct match found: ${state.licenses[moduleName]}`);
       return state.licenses[moduleName];
     }
 
@@ -184,7 +174,6 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const lowerName = moduleName.toLowerCase();
     for (const [key, value] of Object.entries(state.licenses)) {
       if (key.toLowerCase() === lowerName) {
-        console.log(`[LicenseContext] Case-insensitive match found: ${key} = ${value}`);
         return value;
       }
     }
@@ -200,10 +189,8 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
    */
   useEffect(() => {
     if (isAuthenticated && token) {
-      console.log('[LicenseContext] User authenticated, fetching licenses');
       fetchLicenses();
     } else {
-      console.log('[LicenseContext] User not authenticated, resetting licenses');
       dispatch({ type: 'RESET' });
     }
   }, [isAuthenticated, token, fetchLicenses]);
@@ -231,17 +218,17 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
 /**
  * useLicense Hook
- * 
+ *
  * Access license state and methods from any component.
- * 
+ *
  * @example
  * ```tsx
  * const { isLicensed, licenses, loading, error } = useLicense();
- * 
+ *
  * if (loading) return <Spinner />;
  * if (!isLicensed('RxAsset')) return <AccessDenied />;
  * ```
- * 
+ *
  * Must be used within <LicenseProvider>
  */
 export const useLicense = (): LicenseContextType => {

@@ -33,7 +33,7 @@ import { Toast, useToast } from '../../components/common/Toast';
 import { useModules } from '../../hooks/useModules';
 
 // Type imports
-import type { Module, NotificationItem } from '../../types/module.types';
+import type { Module } from '../../types/module.types';
 
 // Style imports
 import styles from './ModuleLanding.module.css';
@@ -41,15 +41,17 @@ import styles from './ModuleLanding.module.css';
 /** LocalStorage key for last visited module */
 const LAST_VISITED_KEY = 'massrx_last_visited_module';
 
-/** Placeholder: Show quick stats on cards */
+/**
+ * Show quick stats on module cards.
+ *
+ * NOTE: Stats are currently placeholder data ("No data yet").
+ * Set to `false` to hide stats section entirely.
+ * When backend stats API is implemented, this can be set to `true`
+ * and real data will be fetched per module.
+ *
+ * @see ModuleCard component for stats display logic
+ */
 const showStats = true;
-
-/** Mock notifications - TODO: Replace with real data */
-const MOCK_NOTIFICATIONS: NotificationItem[] = [
-  { id: 1, title: 'Asset Update', message: 'New asset added to inventory', time: '5m ago', unread: true },
-  { id: 2, title: 'Work Order', message: 'WO-2024-0156 completed', time: '1h ago', unread: true },
-  { id: 3, title: 'System', message: 'Scheduled maintenance tonight', time: '2h ago', unread: false },
-];
 
 /**
  * ModuleLanding Component
@@ -58,13 +60,12 @@ const ModuleLanding: React.FC = () => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const { isLicensed, loading: licenseLoading } = useLicense();
-  const { modules, isLoading, error, refetch, moduleNames } = useModules();
+  const { modules, isLoading, error, refetch } = useModules();
   const { toasts, showWarning, removeToast } = useToast();
   
   // Dropdown states
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
   
   // Refs for dropdown click outside handling
   const notifRef = useRef<HTMLDivElement>(null);
@@ -174,7 +175,6 @@ const ModuleLanding: React.FC = () => {
   const userRole = user?.role || 'User';
   const userName = userEmail.split('@')[0];
   const userInitials = userName.slice(0, 2).toUpperCase();
-  const unreadCount = notifications.filter(n => n.unread).length;
 
   // Time-based greeting
   const getGreeting = () => {
@@ -184,16 +184,13 @@ const ModuleLanding: React.FC = () => {
     return 'Good evening';
   };
 
-  const handleMarkAllRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
-  };
 
   const handleLogout = async () => {
     try {
       await logout();
       navigate('/');
-    } catch (err) {
-      console.error('Logout failed:', err);
+    } catch {
+      // Logout failed silently - user will remain on the page
     }
   };
 
@@ -210,7 +207,17 @@ const ModuleLanding: React.FC = () => {
 
           {/* Actions */}
           <div className={styles.headerActions}>
-            {/* Notifications */}
+            {/*
+              Notifications Dropdown
+
+              NOTE: Notifications feature is coming soon.
+              When backend notification API is implemented:
+              1. Create notificationService.ts with fetch/mark-read methods
+              2. Add notification state and polling/websocket updates
+              3. Replace the "Coming Soon" UI with actual notification list
+
+              @see Backend implementation needed: notification table + API endpoints
+            */}
             <div className={styles.dropdownContainer} ref={notifRef}>
               <button
                 className={styles.iconButton}
@@ -221,36 +228,22 @@ const ModuleLanding: React.FC = () => {
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
                   <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
                 </svg>
-                {unreadCount > 0 && (
-                  <span className={styles.notificationBadge}>{unreadCount}</span>
-                )}
               </button>
 
               {showNotifications && (
                 <div className={styles.dropdownMenu}>
                   <div className={styles.dropdownHeader}>
                     <span className={styles.dropdownTitle}>Notifications</span>
-                    <button className={styles.markReadBtn} onClick={handleMarkAllRead}>
-                      Mark all read
-                    </button>
                   </div>
-                  <div className={styles.notificationsList}>
-                    {notifications.map((notif) => (
-                      <div
-                        key={notif.id}
-                        className={`${styles.notificationItem} ${notif.unread ? styles.unread : ''}`}
-                      >
-                        <div className={styles.notificationDot} />
-                        <div className={styles.notificationContent}>
-                          <div className={styles.notificationTitle}>{notif.title}</div>
-                          <div className={styles.notificationMessage}>{notif.message}</div>
-                          <div className={styles.notificationTime}>{notif.time}</div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className={styles.dropdownFooter}>
-                    <button className={styles.viewAllBtn}>View all notifications</button>
+                  <div className={styles.notificationsEmpty}>
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.4">
+                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                      <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                    <p className={styles.emptyTitle}>Coming Soon</p>
+                    <p className={styles.emptySubtitle}>
+                      Real-time notifications will appear here
+                    </p>
                   </div>
                 </div>
               )}
@@ -285,14 +278,20 @@ const ModuleLanding: React.FC = () => {
                   </div>
                   <div className={styles.dropdownDivider} />
                   <div className={styles.menuItems}>
-                    <button className={styles.menuItem}>
+                    <button
+                      className={styles.menuItem}
+                      onClick={() => showWarning('Profile Settings: Coming soon')}
+                    >
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                         <circle cx="12" cy="7" r="4"></circle>
                       </svg>
                       Profile Settings
                     </button>
-                    <button className={styles.menuItem}>
+                    <button
+                      className={styles.menuItem}
+                      onClick={() => showWarning('Preferences: Coming soon')}
+                    >
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <circle cx="12" cy="12" r="3"></circle>
                         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>

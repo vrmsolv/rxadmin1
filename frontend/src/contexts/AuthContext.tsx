@@ -1,32 +1,30 @@
 /**
  * Authentication Context
  * Manages authentication state and provides auth utilities
- * 
- * Location: src/features/auth/context/AuthContext.tsx
- * 
- * âœ… UPDATED: Fixed fetchUserData to handle transformed CurrentUserResult
- * 
+ *
+ * Location: src/contexts/AuthContext.tsx
+ *
  * ============================================================================
  * STATE MANAGEMENT
  * ============================================================================
  * Uses useReducer for atomic state updates to prevent race conditions.
  * This ensures all related auth state (token, user, flags) update together.
- * 
+ *
  * ============================================================================
  * AUTHENTICATION FLOW
  * ============================================================================
- * 1. User logs in â†’ pendingToken stored â†’ isMfaPending = true
- * 2. User completes MFA (email OR authenticator) â†’ full JWT token
- * 3. Token stored â†’ isAuthenticated = true â†’ user data fetched
- * 4. Token expires or 401 â†’ logout â†’ redirect to login
- * 
+ * 1. User logs in → pendingToken stored → isMfaPending = true
+ * 2. User completes MFA (email OR authenticator) → full JWT token
+ * 3. Token stored → isAuthenticated = true → user data fetched
+ * 4. Token expires or 401 → logout → redirect to login
+ *
  * ============================================================================
  * 401 UNAUTHORIZED HANDLING (Dual Layer)
  * ============================================================================
- * Layer 1: ApiClient detects 401 â†’ emits 'auth:unauthorized' event
+ * Layer 1: ApiClient detects 401 → emits 'auth:unauthorized' event
  * Layer 2: authFetch also checks 401 as backup safety net
  * Both trigger logout, but safeguards prevent double-logout
- * 
+ *
  * ============================================================================
  * HELPER FUNCTIONS (For Team)
  * ============================================================================
@@ -34,24 +32,18 @@
  * - setToken(token) - Complete authentication
  * - setPendingToken(token) - Set MFA pending state
  * - logout() - Clear all auth state
- * 
+ *
  * These hide useReducer complexity from the team.
  * ============================================================================
  */
 
 import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef } from 'react';
 import { authService } from '../services/authService';
+import type { User } from '../services/client';
 
 // ===== TYPE DEFINITIONS =====
-
-export interface User {
-  email: string;
-  client_id: string;
-  role: 'admin' | 'director' | 'manager' | 'technician';
-  facility_id?: string;
-  manager_facilities?: string[];
-  assigned_technician?: string;
-}
+// Note: User type imported from services/client.ts (single source of truth)
+export type { User };
 
 interface AuthState {
   isAuthenticated: boolean;
@@ -75,41 +67,41 @@ interface AuthContextType extends AuthState {
 
 /**
  * Auth State Actions
- * 
+ *
  * Available actions and their effects:
- * 
+ *
  * 1. SET_LOADING
  *    - Shows/hides loading spinner
  *    - Payload: boolean
  *    - Use: During initial auth restore or async operations
- * 
+ *
  * 2. SET_AUTHENTICATED
  *    - Full login complete (user passed MFA)
  *    - Payload: { token, user, role }
  *    - Effects:
- *      â€¢ Sets isAuthenticated = true
- *      â€¢ Clears pendingToken
- *      â€¢ Stores user data
- *      â€¢ Sets loading = false
- * 
+ *      • Sets isAuthenticated = true
+ *      • Clears pendingToken
+ *      • Stores user data
+ *      • Sets loading = false
+ *
  * 3. SET_MFA_PENDING
  *    - User logged in, waiting for MFA verification
  *    - Payload: pendingToken string
  *    - Effects:
- *      â€¢ Sets isMfaPending = true
- *      â€¢ Sets isAuthenticated = false
- *      â€¢ Clears user data
- * 
+ *      • Sets isMfaPending = true
+ *      • Sets isAuthenticated = false
+ *      • Clears user data
+ *
  * 4. SET_USER
  *    - Updates user data after API fetch
  *    - Payload: { user, role }
  *    - Use: After successful /api/me call
- * 
+ *
  * 5. LOGOUT
  *    - Clears all authentication state
  *    - No payload
  *    - Effects: Resets to initial state (except loading = false)
- * 
+ *
  * Example Usage (internal only, team uses helper functions):
  *   dispatch({ type: 'SET_AUTHENTICATED', payload: { token, user, role }});
  *   dispatch({ type: 'LOGOUT' });
@@ -182,20 +174,20 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
 
 /**
  * Parse JWT Token
- * 
- * âš ï¸ SECURITY WARNING âš ï¸
+ *
+ * ⚠️ SECURITY WARNING ⚠️
  * This is for CLIENT-SIDE UX ONLY - NOT for security or authorization!
- * 
+ *
  * Use cases (valid):
  * - Check token expiry to prevent unnecessary API calls
  * - Read role for UI display
  * - Extract user info for analytics
- * 
+ *
  * DO NOT use for:
  * - Authorization decisions (always validate on backend)
  * - Trusting user permissions
  * - Security-critical operations
- * 
+ *
  * The backend MUST validate all tokens. Client-side parsing is convenience only.
  */
 function parseJwt(token: string): { exp?: number; role?: string } {
@@ -205,7 +197,7 @@ function parseJwt(token: string): { exp?: number; role?: string } {
       console.warn('[AuthContext] Invalid JWT format: missing payload section');
       return {};
     }
-    
+
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
     const jsonPayload = decodeURIComponent(
       atob(base64)
@@ -226,7 +218,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(authReducer, initialState);
-  
+
   /**
    * Singleton flag to prevent double-logout
    * Uses ref instead of state to avoid re-renders
@@ -237,7 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /**
    * HELPER FUNCTION: Logout
    * Hides dispatch complexity from team
-   * 
+   *
    * Handles:
    * - Clearing localStorage
    * - Resetting auth state
@@ -246,17 +238,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(() => {
     // Prevent double-logout
     if (isLoggingOut.current) {
-      console.log('[AuthContext] Logout already in progress, skipping duplicate');
       return;
     }
 
     isLoggingOut.current = true;
-    console.log('[AuthContext] Logging out user');
-    
+
     // Clear storage
     localStorage.removeItem('token');
     localStorage.removeItem('pendingToken');
-    
+
     // Reset state
     dispatch({ type: 'LOGOUT' });
 
@@ -267,37 +257,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   /**
-   * âœ… FIXED: Fetch user data from API with transformation layer support
-   * 
-   * Now handles CurrentUserResult from transformed authService:
+   * Fetch user data from API with transformation layer support
+   *
+   * Handles CurrentUserResult from transformed authService:
    * {
    *   success: boolean,
    *   user?: User,
    *   error?: string
    * }
-   * 
+   *
    * Called after successful authentication to get full user profile
    */
   const fetchUserData = useCallback(
-    async (token: string): Promise<void> => {
+    async (_token: string): Promise<void> => {
+      // Note: _token parameter kept for API consistency; getCurrentUser reads from localStorage
       try {
-        console.log('[AuthContext] Fetching user data from /api/me');
         const result = await authService.getCurrentUser();
 
-        console.log('[AuthContext] getCurrentUser result:', {
-          success: result.success,
-          hasUser: !!result.user,
-          error: result.error
-        });
-
-        // âœ… Handle transformed CurrentUserResult
+        // Handle transformed CurrentUserResult
         if (result.success && result.user) {
           const role = result.user.client_id === 'admin' ? 'admin' : result.user.role;
-
-          console.log('[AuthContext] User data fetched successfully:', {
-            email: result.user.email,
-            role,
-          });
 
           dispatch({
             type: 'SET_USER',
@@ -321,45 +300,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Listen for 401 unauthorized events from ApiClient
-   * 
+   *
    * Event flow:
    * 1. ApiClient detects 401 response
    * 2. ApiClient emits 'auth:unauthorized' CustomEvent
    * 3. This listener catches it
    * 4. Triggers logout and redirect
-   * 
+   *
    * This decouples HTTP logic from auth logic (industry standard)
    */
   useEffect(() => {
-    const handleUnauthorized = (event: Event) => {
-      console.log('[AuthContext] Unauthorized event received');
-      console.log('[AuthContext] Event type:', event.type);
-      console.log('[AuthContext] Current auth state:', {
-        isAuthenticated: state.isAuthenticated,
-        hasToken: !!state.token,
-        hasUser: !!state.user,
-      });
-      
-      // Session expired - logout and redirect (no alert needed)
-      console.log('[AuthContext] Session expired, logging out...');
-
+    const handleUnauthorized = () => {
       logout();
-      
+
       // Redirect to login with sessionExpired param (only if not already there)
       if (window.location.pathname !== '/login') {
-        console.log('[AuthContext] Redirecting to /login');
         window.location.href = '/login?sessionExpired=true';
       }
     };
 
-    console.log('[AuthContext] Registering auth:unauthorized event listener');
     window.addEventListener('auth:unauthorized', handleUnauthorized);
-    
+
     return () => {
-      console.log('[AuthContext] Removing auth:unauthorized event listener');
       window.removeEventListener('auth:unauthorized', handleUnauthorized);
     };
-  }, [state.isAuthenticated, state.token, state.user, logout]);
+  }, [logout]);
 
   /**
    * Restore authentication state on mount
@@ -367,7 +332,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   useEffect(() => {
     const restoreAuth = async () => {
-      console.log('[AuthContext] Starting authentication state restoration');
       dispatch({ type: 'SET_LOADING', payload: true });
 
       const storedToken = localStorage.getItem('token');
@@ -375,7 +339,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // Check for full authentication token
       if (storedToken) {
-        console.log('[AuthContext] Found stored token, validating...');
         const { exp, role } = parseJwt(storedToken);
         const isExpired = exp ? exp * 1000 < Date.now() : false;
 
@@ -384,7 +347,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.removeItem('token');
           dispatch({ type: 'LOGOUT' });
         } else {
-          console.log('[AuthContext] Token valid, restoring authenticated session');
           dispatch({
             type: 'SET_AUTHENTICATED',
             payload: { token: storedToken, user: null, role: role || null },
@@ -394,12 +356,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       // Check for pending MFA token
       else if (storedPending) {
-        console.log('[AuthContext] Found pending MFA token, restoring MFA state');
         dispatch({ type: 'SET_MFA_PENDING', payload: storedPending });
       }
       // No tokens found
       else {
-        console.log('[AuthContext] No stored tokens found, user needs to log in');
         dispatch({ type: 'SET_LOADING', payload: false });
       }
     };
@@ -410,7 +370,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /**
    * HELPER FUNCTION: Set authentication token
    * Called after successful MFA completion
-   * 
+   *
    * Handles:
    * - Storing token in localStorage
    * - Clearing pending MFA token
@@ -419,7 +379,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const setToken = useCallback(
     (newToken: string) => {
-      console.log('[AuthContext] Setting authentication token (login complete)');
       localStorage.setItem('token', newToken);
       localStorage.removeItem('pendingToken');
 
@@ -437,53 +396,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /**
    * HELPER FUNCTION: Set pending token
    * Called after initial login, before MFA verification
-   * 
+   *
    * Handles:
    * - Storing pending token
    * - Setting MFA pending state
    * - User stays on MFA verification page
    */
   const setPendingToken = useCallback((pendingToken: string) => {
-    console.log('[AuthContext] Setting pending MFA token');
     localStorage.setItem('pendingToken', pendingToken);
     dispatch({ type: 'SET_MFA_PENDING', payload: pendingToken });
   }, []);
 
   /**
    * Authenticated fetch wrapper
-   * 
+   *
    * This is a BACKUP to ApiClient for backward compatibility.
    * Prefer using ApiClient.get/post/put/delete for new code.
-   * 
+   *
    * Features:
    * - Automatically adds Authorization header
    * - Adds Content-Type for POST/PUT
    * - Handles 401 as safety net (ApiClient is primary handler)
    * - Includes credentials for cookies
-   * 
+   *
    * Usage:
    *   const response = await authFetch('/api/assets');
    *   const data = await response.json();
    */
   const authFetch = useCallback(
     async (url: string, options: RequestInit = {}): Promise<Response> => {
-      console.log('[AuthContext] authFetch called:', {
-        url,
-        method: options.method || 'GET',
-        hasToken: !!state.token,
-      });
+      // Normalize URL to match ApiClient behavior
+      let normalizedUrl = url;
 
-    // ============================================================
-    // FIX: Normalize URL to match ApiClient behavior
-    // ============================================================
-    let normalizedUrl = url;
-    
-    // If relative URL without /api prefix, add it
-    if (url.startsWith('/') && !url.startsWith('/api/')) {
-      normalizedUrl = `/api${url}`;
-      console.log('[AuthContext] Prepended /api:', normalizedUrl);
-    }
-      
+      // If relative URL without /api prefix, add it
+      if (url.startsWith('/') && !url.startsWith('/api/')) {
+        normalizedUrl = `/api${url}`;
+      }
+
       const headers: Record<string, string> = {
         ...(options.headers as Record<string, string> || {}),
       };
@@ -508,9 +457,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Handle 401 as backup (ApiClient is primary handler)
         if (response.status === 401) {
           console.warn('[AuthContext] authFetch received 401 Unauthorized');
-          console.log('[AuthContext] Triggering logout (backup handler)');
           logout();
-          
+
           // Don't redirect here - let the event listener handle it
           // This prevents double-redirect when both ApiClient and authFetch handle same 401
         }
@@ -541,12 +489,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
 /**
  * useAuth Hook
- * 
+ *
  * Access authentication state and methods from any component
- * 
+ *
  * Usage:
  *   const { isAuthenticated, user, logout, authFetch } = useAuth();
- * 
+ *
  * Must be used within <AuthProvider>
  */
 export const useAuth = () => {

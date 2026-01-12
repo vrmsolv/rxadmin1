@@ -17,7 +17,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { authService } from '../../services/authService';
-import { validateEmail, validatePassword, validatePasswordMatch, checkPasswordStrength } from '../../utils/validation';
+import { validateEmail, validatePasswordMatch, checkPasswordStrength } from '../../utils/validation';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { PasswordStrengthIndicator } from '../../components/auth/PasswordStrengthIndicator';
 import { useCapsLock } from '../../components/auth/CapsLockWarning';
@@ -189,7 +189,6 @@ const Register: React.FC = () => {
         showError(result.error || 'Unable to create account. Please try again.');
       }
     } catch (err) {
-      console.error('Registration error:', err);
       showError('Unable to connect. Please check your internet connection.');
     } finally {
       setIsLoading(false);

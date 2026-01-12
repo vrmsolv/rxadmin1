@@ -38,7 +38,7 @@ const MfaEnroll: React.FC = () => {
   
   // UI state
   const [isLoading, setIsLoading] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [isSuccess] = useState(false); // TODO: Implement success state after enrollment
   const [otpError, setOtpError] = useState('');
   const [fetchError, setFetchError] = useState('');
   const [countdown, setCountdown] = useState(300); // 5 minutes
@@ -73,7 +73,6 @@ const MfaEnroll: React.FC = () => {
           setFetchError(result.error || 'Unable to load enrollment data. Please try again.');
         }
       } catch (err) {
-        console.error('MFA Enroll fetch error:', err);
         setFetchError('Unable to connect. Please check your internet connection.');
       }
     };
@@ -170,7 +169,6 @@ const MfaEnroll: React.FC = () => {
         setOtpError(result.error || 'Invalid code. Please try again.');
       }
     } catch (err) {
-      console.error('MFA Enroll verify error:', err);
       setOtpError('Verification failed. Please try again.');
     } finally {
       setIsLoading(false);

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request
 from typing import Any, Dict, Optional
 from Backend.modules.common.auth.deps import get_current_user
 from ..schemas.license_schemas import ModulesResponse, ModuleCheckResponse
@@ -12,7 +12,7 @@ def get_license_service(request: Request):
     """
     svc = getattr(request.app.state, "license_service", None)
     if svc is None:
-        raise HTTPException(status_code=500, detail="LicenseService not configured")
+        raise HTTPException(status_code=500, detail={"success": False, "error": "LicenseService not configured"})
     return svc
 
 @router.get("/modules", response_model=ModulesResponse)
@@ -26,7 +26,7 @@ async def list_modules(
 
     if not user_id:
         if client_id is None:
-            raise HTTPException(status_code=422, detail="Missing client_id in auth context")
+            raise HTTPException(status_code=422, detail={"success": False, "error": "Missing client_id in auth context"})
         modules_map = await license_service.get_client_modules(client_id)
     else:
         modules_map = await license_service.get_user_modules(
@@ -50,7 +50,7 @@ async def check_module(
 
     if not user_id:
         if client_id is None:
-            raise HTTPException(status_code=422, detail="Missing client_id in auth context")
+            raise HTTPException(status_code=422, detail={"success": False, "error": "Missing client_id in auth context"})
         allowed = await license_service.is_licensed(client_id, module_name)
     else:
         allowed = await license_service.is_user_licensed(

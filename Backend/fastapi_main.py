@@ -1,12 +1,15 @@
 # Backend/fastapi_main.py
-import os
-import jwt
-from dotenv import load_dotenv
-from pathlib import Path
+"""
+Main FastAPI Application
 
-from fastapi import FastAPI, Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+All configuration imported from centralized config module.
+Authentication dependency: use Backend.modules.common.auth.deps.get_current_user
+"""
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from Backend.modules.common.config import CORS_ORIGINS
 
 from Backend.async_db import AsyncDatabase
 from Backend.modules.licensing.license_service import LicenseService
@@ -17,48 +20,20 @@ from Backend.services.user_service_fastapi import UserService
 
 from Backend.modules.common.routes.auth_api_fastapi import router as auth_router
 from Backend.modules.common.routes.mfa_api_fastapi import router as mfa_router
-
-ENV_PATH = Path(__file__).resolve().parent / ".env"
-load_dotenv(dotenv_path=ENV_PATH)
-
-SECRET_KEY = os.getenv("SECRET_KEY", "super_secret_cookie_key_123")
-JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-
-security = HTTPBearer(auto_error=False)
-
-def get_current_user(
-    creds: HTTPAuthorizationCredentials = Depends(security),
-):
-    if not creds or creds.scheme.lower() != "bearer":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
-
-    token = creds.credentials
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        return {
-            "user_id": payload.get("user_id"),
-            "client_id": payload.get("client_id"),
-            "facility_id": payload.get("facility_id"),
-            "email": payload.get("email"),
-            "role": payload.get("role"),
-        }
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+from Backend.modules.asset.routes.facility_api_fastapi import router as facility_router
 
 
-# ✅ Create app FIRST
+# Create app
 app = FastAPI(title="Backend API", version="0.1.0")
 
-# CORS middleware 
-# Use environment variables instead of hardcoding during final testing and before production
-CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+# CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ORIGINS, # Change based on your production/staging domain
-    allow_origin_regex=r"https://.*\.app\.github\.dev", # Pattern matching for dynamic subdomains 
-    allow_credentials=True, # Permits cookies/auth headers in cross-origin requests
-    allow_methods=["*"], # Allows all HTTP methods (GET, POST, PUT, DELETE, etc.)
-    allow_headers=["*"], # Allows any request headers
+    allow_origins=CORS_ORIGINS,
+    allow_origin_regex=r"https://.*\.app\.github\.dev",  # Pattern matching for dynamic subdomains
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 @app.on_event("startup")
@@ -78,11 +53,8 @@ async def startup():
     app.state.user_service = user_service
 
 
-# ✅ Include routers AFTER app exists
+# Include routers AFTER app exists (all prefixes defined here for consistency)
 app.include_router(licensing_router, prefix="/api", tags=["Licensing"])
 app.include_router(auth_router, prefix="/api", tags=["Auth"])
-
-# IMPORTANT:
-# your mfa router already has prefix="/api/mfa"
-# so include_router WITHOUT prefix
-app.include_router(mfa_router)
+app.include_router(mfa_router, prefix="/api/mfa", tags=["MFA"])
+app.include_router(facility_router, prefix="/api", tags=["Facilities"])

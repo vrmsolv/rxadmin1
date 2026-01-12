@@ -89,11 +89,10 @@ export const useModules = (): UseModulesReturn => {
       
       setModules(sortedData);
     } catch (err) {
-      const errorMessage = err instanceof Error 
-        ? err.message 
+      const errorMessage = err instanceof Error
+        ? err.message
         : 'Failed to load modules';
       setError(errorMessage);
-      console.error('[useModules] Error fetching modules:', err);
     } finally {
       setIsLoading(false);
     }

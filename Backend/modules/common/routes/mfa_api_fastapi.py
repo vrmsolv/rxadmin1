@@ -5,35 +5,21 @@ from __future__ import annotations
 import os
 import base64
 import io
-from typing import Optional
-
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 import pyotp
 import qrcode
 
-router = APIRouter(prefix="/api/mfa", tags=["MFA"])
+from Backend.modules.common.config import COOKIE_SECURE, MFA_ISSUER
+from Backend.modules.common.auth.deps import get_user_service, get_db
 
-ENABLE_MASTER_BYPASS = os.getenv("DEV_ENABLE_MASTER_MFA_BYPASS", "false").lower() == "true"
-MASTER_MFA_BYPASS = os.getenv("DEV_MASTER_MFA_BYPASS", "123987")
+router = APIRouter()
 
 
 # -------------------------
 # Helpers
 # -------------------------
-def _user_service(request: Request):
-    svc = getattr(request.app.state, "user_service", None)
-    if not svc:
-        raise HTTPException(status_code=500, detail="user_service not initialized on app.state")
-    return svc
-
-def _db(request: Request):
-    db = getattr(request.app.state, "db", None)
-    if not db:
-        raise HTTPException(status_code=500, detail="db not initialized on app.state")
-    return db
-
 def _pending_email(request: Request) -> str:
     # set in /api/login
     email = (request.cookies.get("pending_user_email") or "").strip().lower()
@@ -44,8 +30,9 @@ def _pending_email(request: Request) -> str:
 def _totp_new_secret() -> str:
     return base64.b32encode(os.urandom(20)).decode("utf-8")
 
-def _totp_uri(secret: str, email: str, issuer: str = "RxTest") -> str:
-    return pyotp.TOTP(secret).provisioning_uri(name=email, issuer_name=issuer)
+def _totp_uri(secret: str, email: str, issuer: str = None) -> str:
+    """Generate TOTP provisioning URI. Uses MFA_ISSUER from config if issuer not provided."""
+    return pyotp.TOTP(secret).provisioning_uri(name=email, issuer_name=issuer or MFA_ISSUER)
 
 def _totp_verify(secret: str, code: str) -> bool:
     try:
@@ -77,7 +64,7 @@ async def enroll(request: Request):
     - If user already has secret and mfa_enabled=true -> caller can just go to /verify
     - Else generate secret if missing and return QR base64 + otpauth URL
     """
-    db = _db(request)
+    db = get_db(request)
     email = _pending_email(request)
 
     conn = db.get_connection()
@@ -97,7 +84,7 @@ async def enroll(request: Request):
 
             # already enrolled
             if mfa_enabled and existing_secret:
-                uri = _totp_uri(existing_secret, email, issuer="RxTest")
+                uri = _totp_uri(existing_secret, email, issuer=MFA_ISSUER)
                 return {
                     "success": True,
                     "already_enrolled": True,
@@ -118,7 +105,7 @@ async def enroll(request: Request):
     finally:
         db.put_connection(conn)
 
-    uri = _totp_uri(secret, email, issuer="RxTest")
+    uri = _totp_uri(secret, email, issuer=MFA_ISSUER)
     b64 = _qr_base64_png(uri)
 
     return {
@@ -141,8 +128,8 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
     - Issue internal session token
     - Set cookie token, clear pending_user_email
     """
-    user_service = _user_service(request)
-    db = _db(request)
+    user_service = get_user_service(request)
+    db = get_db(request)
     email = _pending_email(request)
     code = (payload.code or "").strip()
 
@@ -180,12 +167,12 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
 
     session_res = await user_service.issue_internal_session(email, int(client_id))
     if not session_res.get("success"):
-        raise HTTPException(status_code=500, detail=session_res)
+        raise HTTPException(status_code=500, detail={"success": False, "error": session_res.get("error", "Failed to create session")})
 
     token = session_res["token"]
 
     response.delete_cookie("pending_user_email", path="/")
-    response.set_cookie("token", token, httponly=True, samesite="lax", secure=False, path="/")
+    response.set_cookie("token", token, httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/")
     response.headers["Cache-Control"] = "no-store"
 
     return {"success": True, "redirect": "/modules", "token": token}
@@ -197,7 +184,7 @@ async def send_code(request: Request):
     Requires cookie pending_user_email.
     Sends 10-min OTP via common.email_otp using user_service.create_email_otp()
     """
-    user_service = _user_service(request)
+    user_service = get_user_service(request)
     email = _pending_email(request)
 
     res = await user_service.create_email_otp(email, ttl_seconds=600)
@@ -212,13 +199,12 @@ async def verify(payload: CodeIn, request: Request, response: Response):
     """
     Requires cookie pending_user_email.
     Verify order:
-      1) master bypass (DEV)
-      2) email OTP
-      3) TOTP (if enabled)
+      1) Email OTP
+      2) TOTP (if enabled)
     On success -> issue_internal_session(), set token cookie, clear pending cookie
     """
-    user_service = _user_service(request)
-    db = _db(request)
+    user_service = get_user_service(request)
+    db = get_db(request)
     email = _pending_email(request)
     code = (payload.code or "").strip()
 
@@ -227,16 +213,11 @@ async def verify(payload: CodeIn, request: Request, response: Response):
 
     verified = False
 
-    # 1) DEV bypass
-    if ENABLE_MASTER_BYPASS and code == MASTER_MFA_BYPASS:
-        verified = True
+    # 1) Email OTP
+    email_ok = await user_service.verify_email_otp(email, code)
+    verified = bool(email_ok.get("success"))
 
-    # 2) Email OTP
-    if not verified:
-        email_ok = await user_service.verify_email_otp(email, code)
-        verified = bool(email_ok.get("success"))
-
-    # 3) TOTP
+    # 2) TOTP
     if not verified:
         conn = db.get_connection()
         try:
@@ -280,12 +261,12 @@ async def verify(payload: CodeIn, request: Request, response: Response):
 
     session_res = await user_service.issue_internal_session(email, int(client_id))
     if not session_res.get("success"):
-        raise HTTPException(status_code=500, detail=session_res)
+        raise HTTPException(status_code=500, detail={"success": False, "error": session_res.get("error", "Failed to create session")})
 
     token = session_res["token"]
 
     response.delete_cookie("pending_user_email", path="/")
-    response.set_cookie("token", token, httponly=True, samesite="lax", secure=False, path="/")
+    response.set_cookie("token", token, httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/")
     response.headers["Cache-Control"] = "no-store"
 
     return {"success": True, "redirect": "/modules", "token": token}

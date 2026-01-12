@@ -37,7 +37,40 @@
  * 6. MFA is now enabled for future logins
  */
 
-import { ApiClient, ApiResponse } from './client';
+import { ApiClient } from './client';
+
+// ===========================
+// Backend Response Types
+// ===========================
+
+/** Backend response for POST /mfa/verify */
+interface MfaVerifyApiResponse {
+  success: boolean;
+  token?: string;
+  message?: string;
+  error?: string;
+}
+
+/** Backend response for POST /mfa/send_code */
+interface EmailOtpApiResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+}
+
+/** Backend data payload for GET /mfa/enroll */
+interface MfaEnrollData {
+  secret: string;
+  otpauth_url: string;
+}
+
+/** Backend response for POST /mfa/enroll/verify */
+interface MfaEnrollVerifyApiResponse {
+  success: boolean;
+  token?: string;
+  message?: string;
+  error?: string;
+}
 
 // ===========================
 // Type Definitions
@@ -45,6 +78,9 @@ import { ApiClient, ApiResponse } from './client';
 
 /**
  * MFA verification request payload
+ *
+ * Matches BE Pydantic model: CodeIn
+ * @see Backend/modules/common/routes/mfa_api_fastapi.py
  */
 export interface MfaVerifyRequest {
   code: string; // 6-digit TOTP code or email OTP
@@ -179,7 +215,7 @@ export const mfaService = {
    * }
    */
   async verifyMfa(code: string): Promise<MfaVerifyResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<MfaVerifyApiResponse>(
       '/mfa/verify',
       { code: code.trim() },
       false // Session-based auth, not token-based yet
@@ -217,7 +253,7 @@ export const mfaService = {
    * }
    */
   async requestEmailOtp(): Promise<EmailOtpResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<EmailOtpApiResponse>(
       '/mfa/send_code',
       {},
       true // Requires auth token
@@ -265,18 +301,16 @@ export const mfaService = {
    * }
    */
   async enrollMfa(): Promise<MfaEnrollResult> {
-    const response = await ApiClient.get<any>(
+    const response = await ApiClient.get<MfaEnrollData>(
       '/mfa/enroll',
       true // Requires auth token
     );
 
-    // ✅ Extract from nested 'data' object
-    const data = response.data || response;
-
+    // Extract from data object - backend nests the secret/url under 'data'
     return {
       success: response.success || false,
-      secret: data.secret,
-      otpauthUrl: data.otpauth_url, // Normalize snake_case to camelCase
+      secret: response.data?.secret,
+      otpauthUrl: response.data?.otpauth_url,
       error: response.error
     };
   },
@@ -308,7 +342,7 @@ export const mfaService = {
    * }
    */
   async verifyMfaEnrollment(code: string): Promise<MfaEnrollVerifyResult> {
-    const response = await ApiClient.post<any>(
+    const response = await ApiClient.post<MfaEnrollVerifyApiResponse>(
       '/mfa/enroll/verify',
       { code: code.trim() },
       false // Session-based during enrollment

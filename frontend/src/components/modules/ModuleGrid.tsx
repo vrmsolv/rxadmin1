@@ -8,7 +8,7 @@
 
 import React, { memo } from 'react';
 import { ModuleCard } from './ModuleCard';
-import type { Module, ModuleGridProps } from '../../types/module.types';
+import type { ModuleGridProps } from '../../types/module.types';
 import styles from './ModuleGrid.module.css';
 
 const SKELETON_COUNT = 6;

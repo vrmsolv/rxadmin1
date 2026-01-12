@@ -118,7 +118,6 @@ const MFA: React.FC = () => {
         }
       }
     } catch (err) {
-      console.error('MFA verify error:', err);
       setOtpError('Verification failed. Please try again.');
     } finally {
       setIsVerifyLoading(false);
@@ -143,7 +142,6 @@ const MFA: React.FC = () => {
         showError(result.error || 'Failed to send code. Please try again.');
       }
     } catch (err) {
-      console.error('Email OTP error:', err);
       showError('Unable to send code. Please try again.');
     } finally {
       setIsEmailLoading(false);

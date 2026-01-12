@@ -2,9 +2,9 @@
  * API Client
  * ==========
  * Centralized HTTP client with proper error handling and type safety
- * 
- * Location: src/services/api/client.ts
- * 
+ *
+ * Location: src/services/client.ts
+ *
  * TEAM NOTES:
  * -----------
  * - This is the ONLY file that directly calls fetch()
@@ -12,7 +12,7 @@
  * - Handles 401 errors globally via event system
  * - Automatically adds auth headers when needed
  * - All requests go through /api base URL from .env
- * 
+ *
  * FEATURES:
  * ---------
  * - FormData support (file uploads)
@@ -20,7 +20,7 @@
  * - Retry logic (3 attempts, exponential backoff, network + 5xx only)
  * - AbortController support (cancellable requests)
  * - Specific error messages for 401/403/404
- * 
+ *
  * ARCHITECTURE:
  * -------------
  * ApiClient (static class)
@@ -36,7 +36,7 @@
  *   ├── post()               → POST requests
  *   ├── put()                → PUT requests
  *   └── delete()             → DELETE requests
- * 
+ *
  * PARAMETER ORDER (consistent across all methods):
  * ------------------------------------------------
  * - request(endpoint, includeAuth, options, method, body)
@@ -44,7 +44,7 @@
  * - delete(endpoint, includeAuth, options)
  * - post(endpoint, body, includeAuth, options)
  * - put(endpoint, body, includeAuth, options)
- * 
+ *
  * Benefits: Consistent error handling, automatic auth, cleaner code
  */
 
@@ -53,14 +53,6 @@
 // ===========================
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
-
-if (!API_BASE_URL) {
-  throw new Error(
-    'CRITICAL: VITE_API_BASE_URL is not defined in environment variables.\n' +
-    'Please check your .env file and ensure it contains:\n' +
-    'VITE_API_BASE_URL=http://your-api-url.com/api'
-  );
-}
 
 // ===========================
 // Constants
@@ -88,22 +80,22 @@ const RETRYABLE_STATUS_CODES = [500, 502, 503, 504];
 /**
  * Standardized API response format
  * All endpoints should return this structure
- * 
+ *
  * @template T - Type of data payload
- * 
+ *
  * @example
  * // Success response
  * { success: true, data: { user: {...} } }
- * 
+ *
  * @example
  * // Error response
  * { success: false, error: "Invalid credentials" }
- * 
+ *
  * @example
  * // MFA required response
  * { success: false, mfa_required: true, next: "/mfa/verify" }
  */
-export interface ApiResponse<T = any> {
+export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;
   message?: string;
@@ -112,7 +104,11 @@ export interface ApiResponse<T = any> {
   mfa_required?: boolean;
   next?: string;
   found?: boolean;
-  [key: string]: any; 
+  emailFound?: boolean;
+  // Additional fields that backend may return
+  modules?: Record<string, boolean>;
+  licensed?: boolean;
+  module?: string;
 }
 
 /**
@@ -129,15 +125,15 @@ export interface User {
 
 /**
  * Request options for advanced configuration
- * 
+ *
  * @example
  * // Custom timeout
  * { timeout: 60000 }
- * 
+ *
  * @example
  * // Cancellable request
  * { signal: abortController.signal }
- * 
+ *
  * @example
  * // Skip retry
  * { noRetry: true }
@@ -159,34 +155,33 @@ export interface RequestOptions {
 
 /**
  * ApiClient - Centralized HTTP client
- * 
+ *
  * KEY FEATURES:
  * - Automatic JWT token injection
  * - Global 401 handling via CustomEvent
  * - Consistent error responses
- * - Request/response logging (helps debugging)
  * - Prevents duplicate 401 events
  * - FormData support for file uploads
  * - Request timeout with configurable duration
  * - Retry logic with exponential backoff
  * - AbortController support for cancellation
- * 
+ *
  * USAGE:
  * ```typescript
  * // In any service file:
  * import { ApiClient } from './client';
- * 
+ *
  * // Make authenticated request:
  * const response = await ApiClient.get<User>('/user_info');
- * 
+ *
  * // Make unauthenticated request (login):
  * const response = await ApiClient.post('/login', { email, password }, false);
- * 
+ *
  * // Upload file with FormData:
  * const formData = new FormData();
  * formData.append('file', file);
  * const response = await ApiClient.post('/upload', formData);
- * 
+ *
  * // Cancel a request:
  * const controller = new AbortController();
  * const response = await ApiClient.get('/data', true, { signal: controller.signal });
@@ -196,7 +191,7 @@ export interface RequestOptions {
 export class ApiClient {
   /**
    * Singleton flag to prevent multiple 401 events
-   * 
+   *
    * WHY: When multiple requests return 401 simultaneously (e.g., page load
    * with 5 API calls), we only want ONE logout event, not five.
    */
@@ -204,11 +199,11 @@ export class ApiClient {
 
   /**
    * Build request headers with optional JWT authentication
-   * 
+   *
    * @param includeAuth - Whether to include Authorization header
    * @param isFormData - Whether request body is FormData (skip Content-Type)
    * @returns Headers object for fetch request
-   * 
+   *
    * TEAM NOTE: Token is stored in localStorage by AuthContext after login
    * NOTE: For FormData, browser automatically sets Content-Type with boundary
    */
@@ -226,9 +221,6 @@ export class ApiClient {
       const token = localStorage.getItem('token');
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
-        console.log('[ApiClient] ✓ Auth header added');
-      } else {
-        console.log('[ApiClient] ⚠ No token found - unauthenticated request');
       }
     }
 
@@ -237,7 +229,7 @@ export class ApiClient {
 
   /**
    * Handle 401 Unauthorized responses
-   * 
+   *
    * ARCHITECTURE DECISION:
    * ----------------------
    * We use CustomEvent instead of direct logout because:
@@ -245,29 +237,26 @@ export class ApiClient {
    * 2. AuthContext owns all auth state - it should handle logout
    * 3. Makes testing easier (can mock event listeners)
    * 4. Industry standard pattern (event-driven architecture)
-   * 
+   *
    * FLOW:
    * -----
    * ApiClient detects 401 → Emits 'auth:unauthorized' event
    * → AuthContext listener catches it → Calls logout() → Redirects to login
-   * 
+   *
    * TEAM NOTE: The event listener is set up in AuthContext.tsx
    */
   private static handleUnauthorized(): void {
     // Prevent duplicate events when multiple requests fail simultaneously
     if (this.isHandling401) {
-      console.log('[ApiClient] ⏭ 401 already being handled, skipping duplicate');
       return;
     }
 
     this.isHandling401 = true;
-    console.warn('[ApiClient] 🔒 401 Unauthorized - Session expired');
-    console.log('[ApiClient] 📢 Emitting auth:unauthorized event for AuthContext');
-    
+
     // Emit event for AuthContext to handle
     window.dispatchEvent(
       new CustomEvent('auth:unauthorized', {
-        detail: { 
+        detail: {
           timestamp: new Date().toISOString(),
           source: 'ApiClient'
         }
@@ -277,13 +266,12 @@ export class ApiClient {
     // Reset flag after 1 second to allow new 401s if user tries again
     setTimeout(() => {
       this.isHandling401 = false;
-      console.log('[ApiClient] ♻ 401 handling flag reset');
     }, 1000);
   }
 
   /**
    * Get specific error message based on HTTP status code
-   * 
+   *
    * @param status - HTTP status code
    * @param fallback - Fallback message from response body
    * @returns User-friendly error message
@@ -317,7 +305,7 @@ export class ApiClient {
 
   /**
    * Check if an error is retryable
-   * 
+   *
    * @param error - Error object or HTTP status
    * @param status - HTTP status code (if available)
    * @returns Whether the request should be retried
@@ -343,7 +331,7 @@ export class ApiClient {
 
   /**
    * Sleep utility for retry backoff
-   * 
+   *
    * @param ms - Milliseconds to wait
    */
   private static sleep(ms: number): Promise<void> {
@@ -352,7 +340,7 @@ export class ApiClient {
 
   /**
    * Execute fetch with timeout
-   * 
+   *
    * @param url - Full URL to fetch
    * @param fetchOptions - Fetch options
    * @param timeoutMs - Timeout in milliseconds
@@ -365,27 +353,19 @@ export class ApiClient {
     timeoutMs: number,
     externalSignal?: AbortSignal
   ): Promise<Response> {
-    // Create abort controller for timeout
     const timeoutController = new AbortController();
     const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs);
 
-    // Track if aborted by timeout vs external signal
-    let abortedByTimeout = false;
-
-    timeoutController.signal.addEventListener('abort', () => {
-      abortedByTimeout = true;
-    });
+    // Handler for external abort signal - defined as named function for cleanup
+    const onExternalAbort = () => timeoutController.abort();
 
     // Listen to external signal if provided
     if (externalSignal) {
-      externalSignal.addEventListener('abort', () => {
-        timeoutController.abort();
-      });
-      // Check if already aborted
       if (externalSignal.aborted) {
         clearTimeout(timeoutId);
         throw new DOMException('Request was cancelled.', 'AbortError');
       }
+      externalSignal.addEventListener('abort', onExternalAbort);
     }
 
     try {
@@ -397,40 +377,42 @@ export class ApiClient {
     } catch (error) {
       // Differentiate timeout from user cancellation
       if (error instanceof DOMException && error.name === 'AbortError') {
-        if (abortedByTimeout && !externalSignal?.aborted) {
-          throw new DOMException('Request timed out.', 'TimeoutError');
+        // If external signal was aborted, it's user cancellation
+        if (externalSignal?.aborted) {
+          throw new DOMException('Request was cancelled.', 'AbortError');
         }
+        // Otherwise it was our timeout
+        throw new DOMException('Request timed out.', 'TimeoutError');
       }
       throw error;
     } finally {
       clearTimeout(timeoutId);
+      // Clean up event listener to prevent memory leaks
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
     }
   }
 
   /**
    * Handle and normalize API responses
-   * 
+   *
    * RESPONSIBILITIES:
    * -----------------
    * 1. Detect 401 and trigger global logout
    * 2. Parse JSON response body
    * 3. Convert all responses to ApiResponse<T> format
    * 4. Extract error messages from various formats
-   * 5. Log all responses for debugging
-   * 
+   *
    * @param response - Raw fetch Response object
    * @returns Normalized ApiResponse
    */
   private static async handleResponse<T>(response: Response): Promise<ApiResponse<T>> {
-    const url = response.url;
     const status = response.status;
-    
-    console.log(`[ApiClient] 📥 Response:`, { url, status });
 
     try {
       // Handle 401 globally (session expired)
       if (status === 401) {
-        console.error(`[ApiClient] ❌ 401 from ${url}`);
         this.handleUnauthorized();
         return {
           success: false,
@@ -439,15 +421,11 @@ export class ApiClient {
       }
 
       // Parse response body (handles empty responses gracefully)
-      const data = await response.json().catch(() => {
-        console.warn('[ApiClient] ⚠ Failed to parse JSON, using empty object');
-        return {};
-      });
+      const data = await response.json().catch(() => ({}));
 
       // Handle non-OK responses (4xx, 5xx)
       if (!response.ok) {
         const errorMsg = this.getErrorMessage(status, data?.error || data?.message);
-        console.error(`[ApiClient] ❌ Request failed:`, { url, status, error: errorMsg });
         return {
           success: false,
           error: errorMsg,
@@ -456,13 +434,11 @@ export class ApiClient {
       }
 
       // Success response
-      console.log(`[ApiClient] ✅ Request successful:`, { url, status });
       return {
         success: true,
         ...data,
       };
     } catch (error) {
-      console.error('[ApiClient] 💥 Unexpected error in handleResponse:', error);
       return {
         success: false,
         error: error instanceof Error ? error.message : 'An unexpected error occurred',
@@ -472,16 +448,16 @@ export class ApiClient {
 
   /**
    * Generic request method with retry logic
-   * 
+   *
    * ALL HTTP methods (get, post, put, delete) use this internally
-   * 
+   *
    * @param endpoint - API endpoint (e.g., '/login', '/user_info')
    * @param includeAuth - Whether to include Authorization header
    * @param options - Request options (timeout, signal, noRetry, headers)
    * @param method - HTTP method
    * @param body - Request body (object for JSON, FormData for uploads)
    * @returns Normalized ApiResponse
-   * 
+   *
    * TEAM NOTE: You typically won't call this directly - use get/post/put/delete instead
    */
   private static async request<T>(
@@ -493,12 +469,12 @@ export class ApiClient {
   ): Promise<ApiResponse<T>> {
     const url = `${API_BASE_URL}${endpoint}`;
     const isFormData = body instanceof FormData;
-    
+
     // Determine timeout - longer for uploads
     const timeoutMs = options.timeout ?? (isFormData ? UPLOAD_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
-    
+
     // Prepare body - don't stringify FormData
-    const requestBody = isFormData 
+    const requestBody = isFormData
       ? body as FormData
       : (body ? JSON.stringify(body) : undefined);
 
@@ -509,17 +485,9 @@ export class ApiClient {
         ...(options.headers || {}),
       },
       body: requestBody,
-      credentials: 'include', // Send cookies for session management
+      // Required for MFA flow - backend uses session cookies before JWT is issued
+      credentials: 'include',
     };
-
-    console.log(`[ApiClient] 📤 Request:`, { 
-      url, 
-      method,
-      authenticated: includeAuth,
-      isFormData,
-      timeout: timeoutMs,
-      hasAbortSignal: !!options.signal,
-    });
 
     // Retry loop
     const maxAttempts = options.noRetry ? 1 : MAX_RETRIES;
@@ -537,9 +505,9 @@ export class ApiClient {
         }
 
         const response = await this.fetchWithTimeout(
-          url, 
-          fetchOptions, 
-          timeoutMs, 
+          url,
+          fetchOptions,
+          timeoutMs,
           options.signal
         );
 
@@ -548,7 +516,6 @@ export class ApiClient {
         // Check if should retry on this status
         if (attempt < maxAttempts && this.isRetryable(null, response.status)) {
           const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
-          console.warn(`[ApiClient] 🔄 Retry ${attempt}/${maxAttempts} after ${delay}ms (status: ${response.status})`);
           await this.sleep(delay);
           continue;
         }
@@ -560,7 +527,6 @@ export class ApiClient {
 
         // Handle timeout
         if (error instanceof DOMException && error.name === 'TimeoutError') {
-          console.error('[ApiClient] ⏱ Request timed out');
           return {
             success: false,
             error: this.getErrorMessage(408),
@@ -569,7 +535,6 @@ export class ApiClient {
 
         // Handle user cancellation
         if (error instanceof DOMException && error.name === 'AbortError') {
-          console.log('[ApiClient] ⏹ Request cancelled by user');
           return {
             success: false,
             error: 'Request was cancelled.',
@@ -579,27 +544,26 @@ export class ApiClient {
         // Check if should retry
         if (attempt < maxAttempts && this.isRetryable(error, lastStatus)) {
           const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt - 1);
-          console.warn(`[ApiClient] 🔄 Retry ${attempt}/${maxAttempts} after ${delay}ms (network error)`);
           await this.sleep(delay);
           continue;
         }
 
         // Final attempt failed
-        console.error('[ApiClient] 🌐 Network error:', error);
         return {
           success: false,
-          error: error instanceof Error 
-            ? error.message 
+          error: error instanceof Error
+            ? error.message
             : 'Network error. Please check your connection.',
         };
       }
     }
 
-    // Should not reach here, but safety return
-    console.error('[ApiClient] 💥 All retry attempts exhausted');
+    // Should not reach here, but safety return using lastError for debugging
     return {
       success: false,
-      error: 'Request failed after multiple attempts. Please try again.',
+      error: lastError instanceof Error
+        ? `Request failed: ${lastError.message}`
+        : 'Request failed after multiple attempts. Please try again.',
     };
   }
 
@@ -609,18 +573,18 @@ export class ApiClient {
 
   /**
    * GET request
-   * 
+   *
    * @param endpoint - API endpoint
    * @param includeAuth - Include authorization header (default: true)
    * @param options - Additional request options (timeout, signal, etc.)
-   * 
+   *
    * @example
    * // Basic usage
    * const response = await ApiClient.get<User>('/user_info');
    * if (response.success) {
    *   console.log(response.data);
    * }
-   * 
+   *
    * @example
    * // With cancellation
    * const controller = new AbortController();
@@ -628,7 +592,7 @@ export class ApiClient {
    * controller.abort(); // Cancel if needed
    */
   static async get<T>(
-    endpoint: string, 
+    endpoint: string,
     includeAuth = true,
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {
@@ -637,16 +601,16 @@ export class ApiClient {
 
   /**
    * POST request
-   * 
+   *
    * @param endpoint - API endpoint
    * @param body - Request body (object for JSON, FormData for uploads)
    * @param includeAuth - Include authorization header (default: true)
    * @param options - Additional request options (timeout, signal, etc.)
-   * 
+   *
    * @example
    * // JSON request
    * const response = await ApiClient.post('/login', { email, password }, false);
-   * 
+   *
    * @example
    * // FormData upload
    * const formData = new FormData();
@@ -664,12 +628,12 @@ export class ApiClient {
 
   /**
    * PUT request
-   * 
+   *
    * @param endpoint - API endpoint
    * @param body - Request body (object for JSON, FormData for uploads)
    * @param includeAuth - Include authorization header (default: true)
    * @param options - Additional request options (timeout, signal, etc.)
-   * 
+   *
    * @example
    * const response = await ApiClient.put('/users/123', { role: 'admin' });
    */
@@ -684,16 +648,16 @@ export class ApiClient {
 
   /**
    * DELETE request
-   * 
+   *
    * @param endpoint - API endpoint
    * @param includeAuth - Include authorization header (default: true)
    * @param options - Additional request options (timeout, signal, etc.)
-   * 
+   *
    * @example
    * const response = await ApiClient.delete('/sessions/current');
    */
   static async delete<T>(
-    endpoint: string, 
+    endpoint: string,
     includeAuth = true,
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {

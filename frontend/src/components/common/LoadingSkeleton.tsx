@@ -155,17 +155,3 @@ export const AuthPageSkeleton: React.FC = () => (
     <span className={styles.srOnly}>Loading...</span>
   </div>
 );
-
-export default {
-  Skeleton,
-  SkeletonInput,
-  SkeletonButton,
-  SkeletonText,
-  SkeletonTitle,
-  SkeletonQR,
-  LoginFormSkeleton,
-  RegisterFormSkeleton,
-  MfaEnrollSkeleton,
-  MfaVerifySkeleton,
-  AuthPageSkeleton,
-};

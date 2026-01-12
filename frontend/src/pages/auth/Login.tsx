@@ -181,7 +181,6 @@ const Login: React.FC = () => {
         setPasswordError('Login succeeded but no session was created. Please try again.');
       }
     } catch (err) {
-      console.error('Login error:', err);
       setPassword(''); // Clear password on error
       setPasswordError('Unable to connect. Please check your internet connection.');
     } finally {

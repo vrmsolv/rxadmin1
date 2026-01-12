@@ -117,7 +117,6 @@ const ForgotPassword: React.FC = () => {
         }
       }
     } catch (err) {
-      console.error('Forgot password error:', err);
       showError('Unable to connect. Please check your internet connection.');
     } finally {
       setIsLoading(false);

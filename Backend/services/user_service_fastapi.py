@@ -4,21 +4,21 @@ import hashlib
 import bcrypt
 import jwt as pyjwt  # or import jwt, but be consistent
 import base64, secrets
-from typing import Any, Dict, List, Optional
-import os
+import logging
+from typing import Optional
 import smtplib
-import mimetypes
 import string
+from psycopg2 import IntegrityError
 from psycopg2.extras import RealDictCursor
 from email.mime.text import MIMEText
 
-from Backend.modules.common.config import (
-    SECRET_KEY, JWT_ALGORITHM, JWT_ISSUER, JWT_AUDIENCE, utcnow
-)
+logger = logging.getLogger(__name__)
 
-RESET_TOKEN_TTL_MIN = 30
-RESET_REQ_LIMIT_COUNT = 3
-RESET_REQ_LIMIT_WINDOW = "15 minutes" 
+from Backend.modules.common.config import (
+    SECRET_KEY, JWT_ALGORITHM, JWT_ISSUER, JWT_AUDIENCE,
+    SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_USE_TLS,
+    RESET_TOKEN_TTL_MIN, RESET_REQ_LIMIT_COUNT, RESET_REQ_LIMIT_WINDOW_MIN
+)
 
 def _utcnow() -> dt.datetime:
     # timezone-aware UTC
@@ -29,39 +29,28 @@ def _gen_temp_password(length: int = 10) -> str:
         return "".join(secrets.choice(alphabet) for _ in range(length))
 
 def send_email(subject, message, to_email=None):
-    # Read everything from .env
-    smtp_server = os.getenv('SMTP_HOST', 'smtp.gmail.com')
-    smtp_port = int(os.getenv('SMTP_PORT', '587'))
-    from_email = os.getenv('SMTP_USER')  # sender address
-    password = os.getenv('SMTP_PASSWORD')  # 🔐 app password from .env
-
-    if not from_email or not password:
-        print("[EMAIL] Missing SMTP_USER or SMTP_PASSWORD in environment!")
+    """Send email using SMTP configuration from config module."""
+    if not SMTP_USER or not SMTP_PASSWORD:
+        logger.warning("Missing SMTP_USER or SMTP_PASSWORD in environment")
         return
 
     if not to_email:
-        to_email = from_email  # default to self for testing
-
-    print("Preparing to send email...")
-    print(f"SMTP: {smtp_server}:{smtp_port}")
-    print(f"From: {from_email}, To: {to_email}, Subject: {subject}")
+        to_email = SMTP_USER  # default to self for testing
 
     msg = MIMEText(message)
     msg['Subject'] = subject
-    msg['From'] = from_email
+    msg['From'] = SMTP_USER
     msg['To'] = to_email
 
     try:
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
-            server.set_debuglevel(1)  # prints SMTP conversation to console
-            use_tls = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
-            if use_tls:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
+            if SMTP_USE_TLS:
                 server.starttls()
-            server.login(from_email, password)
+            server.login(SMTP_USER, SMTP_PASSWORD)
             server.send_message(msg)
-            print("✅ Email sent successfully!")
+            logger.info(f"Email sent to {to_email}")
     except Exception as e:
-        print(f"❌ Error sending email: {e}")
+        logger.error(f"Error sending email: {e}")
 
 
 def _sha256_hex(data: bytes) -> str:
@@ -77,6 +66,15 @@ def hash_token(token: str) -> str:
 
 def new_token(nbytes: int = 32) -> str:
     return base64.urlsafe_b64encode(secrets.token_bytes(nbytes)).decode("utf-8").rstrip("=")
+
+
+def _safe_rollback(conn) -> None:
+    """Safely rollback a connection, handling closed/broken connections."""
+    try:
+        if conn and getattr(conn, "closed", 1) == 0:
+            conn.rollback()
+    except Exception:
+        pass
 
 
 class UserService:
@@ -121,14 +119,14 @@ class UserService:
 
         temp_pw = _gen_temp_password()
         hpw = bcrypt.hashpw(temp_pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-        expires_at = dt.datetime.utcnow() + dt.timedelta(hours=24)
+        expires_at = (_utcnow() + dt.timedelta(hours=24)).replace(tzinfo=None)
 
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # Upsert client + invite metadata on clients table
+                # Upsert client + invite metadata on common.clients table
                 cur.execute("""
-                    INSERT INTO clients (client_id, client_name, contact_email, temp_pw_hash, invite_expires_at)
+                    INSERT INTO common.clients (client_id, client_name, contact_email, temp_pw_hash, invite_expires_at)
                     VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT (client_id) DO UPDATE
                     SET client_name = EXCLUDED.client_name,
@@ -138,8 +136,9 @@ class UserService:
                 """, (client_id, client_name, email, hpw, expires_at))
             conn.commit()
         except Exception as e:
-            conn.rollback()
-            return {"success": False, "error": str(e)}
+            _safe_rollback(conn)
+            logger.error(f"create_client_and_invite error: {e}")
+            return {"success": False, "error": "Failed to create client invitation"}
         finally:
             self.db.put_connection(conn)
 
@@ -155,13 +154,12 @@ class UserService:
             body = (
                 f"Hello,\n\n"
                 f"A new account was created for client '{client_name}' (ID: {client_id}).\n\n"
-               # f"Temporary password: {temp_pw}\n"
                 f"Set your own password here (valid 24h):\n{reset_url}\n\n"
                 f"If you did not expect this, please ignore this email."
             )
             send_email(subject, body, to_email=email)
         except Exception as e:
-            print("Invite email failed:", e)
+            logger.error(f"Invite email failed: {e}")
 
         return {"success": True, "client_id": client_id, "email": email}
 
@@ -177,7 +175,7 @@ class UserService:
             return {"success": False, "error": "missing_email"}
 
         # naive UTC to match 'timestamp without time zone'
-        now_utc_naive = dt.datetime.utcnow().replace(tzinfo=None)
+        now_utc_naive = _utcnow().replace(tzinfo=None)
         code = f"{secrets.randbelow(1_000_000):06d}"
         code_hash = bcrypt.hashpw(code.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
         expires_dt = now_utc_naive + dt.timedelta(seconds=ttl_seconds)
@@ -215,14 +213,13 @@ class UserService:
         finally:
             self.db.put_connection(conn)
 
-        # DEV helper: log the OTP so you can test even if email isn't configured
-        print(f"[MFA] OTP for {email_l}: {code}  (expires at {expires_dt})")
+        # OTP code is sent via email only - never log to stdout for security
 
         # Send email (works if SMTP_APP_PASSWORD is set)
         try:
             send_email("Your verification code", f"Your code is {code}. It expires in 10 minutes.", to_email=email_l)
         except Exception as e:
-            print("[MFA email] send failed:", e)
+            logger.error(f"MFA email send failed: {e}")
 
         return {"success": True}
 
@@ -236,7 +233,7 @@ class UserService:
         if not email_l or not code:
             return {"success": False, "error": "missing"}
 
-        now_utc_naive = dt.datetime.utcnow().replace(tzinfo=None)
+        now_utc_naive = _utcnow().replace(tzinfo=None)
 
         conn = self.db.get_connection()
         try:
@@ -288,7 +285,6 @@ class UserService:
     
     async def issue_internal_session(self, email: str, client_id: int) -> dict:
         u_email = (email or "").strip().lower()
-        print("Printing from issue_internal_session the email and client_id:", email, client_id)
         if not u_email or not client_id:
             return {"success": False, "error": "Missing email/client_id"}
 
@@ -324,10 +320,11 @@ class UserService:
                 role = (rr[0] if rr else "Technician").lower()
 
             # issue JWT
-            now = utcnow()
+            now = _utcnow()
             exp = now + dt.timedelta(hours=12)
             payload = {
                 "sub": u_email,
+                "user_id": user_id,
                 "email": u_email,
                 "client_id": client_id,
                 "role": role,
@@ -356,8 +353,9 @@ class UserService:
                 "user": {"email": u_email, "client_id": client_id, "role": role},
             }
         except Exception as e:
-            conn.rollback()
-            return {"success": False, "error": str(e)}
+            _safe_rollback(conn)
+            logger.error(f"issue_internal_session error: {e}")
+            return {"success": False, "error": "Failed to create session"}
         finally:
             self.db.put_connection(conn)
 
@@ -370,9 +368,9 @@ class UserService:
 
         - Validates JWT (must have action='complete_setup').
         - Validates that the client invite is still active and email matches.
-        - Inserts user into `users` with bcrypt hash.
-        - Upserts 'admin' into `user_roles` (fills client_id if that column exists).
-        - Clears invite metadata on `clients`.
+        - Inserts user into `common.users` with bcrypt hash.
+        - Inserts admin role into `asset.user_roles`.
+        - Clears invite metadata on `common.clients`.
         - Returns the created user payload.
         """
         # Basic input checks
@@ -385,7 +383,8 @@ class UserService:
             payload = pyjwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
         except pyjwt.ExpiredSignatureError:
             return {"success": False, "error": "Token expired"}
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Invalid token in complete_setup: {e}")
             return {"success": False, "error": "Invalid token"}
 
         if payload.get("action") != "complete_setup":
@@ -402,7 +401,7 @@ class UserService:
                 # 1) Validate invite still active and matches email
                 cur.execute("""
                     SELECT contact_email, temp_pw_hash, invite_expires_at
-                    FROM clients
+                    FROM common.clients
                     WHERE client_id = %s
                 """, (client_id,))
                 row = cur.fetchone()
@@ -410,48 +409,46 @@ class UserService:
                     return {"success": False, "error": "Client not found"}
 
                 contact_email, _temp_pw_hash, invite_expires_at = row
-                now = dt.datetime.utcnow()
+                now = _utcnow()
                 if not contact_email or contact_email.lower() != email:
                     return {"success": False, "error": "Invite/email mismatch"}
-                if not invite_expires_at or invite_expires_at < now:
+                if not invite_expires_at or invite_expires_at < now.replace(tzinfo=None):
                     return {"success": False, "error": "Invite has expired"}
 
-                # 2) Insert user (email/client_id/bcrypt hash)
+                # 2) Insert user into common.users
                 hashed = bcrypt.hashpw(new_password.strip().encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
                 cur.execute(
-                    "INSERT INTO users (email, client_id, password) VALUES (%s, %s, %s)",
+                    """
+                    INSERT INTO common.users (email, client_id, password_hash, is_active, mfa_enabled)
+                    VALUES (%s, %s, %s, TRUE, FALSE)
+                    RETURNING user_id
+                    """,
                     (email, client_id, hashed)
                 )
+                row = cur.fetchone()
+                if not row:
+                    return {"success": False, "error": "Failed to create user"}
+                user_id = row[0]
 
-                # 3) Upsert admin role (detect whether user_roles has client_id column)
-                cur.execute("""
-                    SELECT EXISTS (
-                        SELECT 1
-                        FROM information_schema.columns
-                        WHERE table_name = 'user_roles' AND column_name = 'client_id'
-                    )
-                """)
-                has_client_id_col = bool(cur.fetchone()[0])
+                # 3) Get admin role_id from asset.roles and insert into asset.user_roles
+                cur.execute("SELECT role_id FROM asset.roles WHERE lower(role_name) = lower(%s) LIMIT 1", ("admin",))
+                role_row = cur.fetchone()
+                if not role_row:
+                    return {"success": False, "error": "Admin role not found in asset.roles"}
+                role_id = role_row[0]
 
-                if has_client_id_col:
-                    # Assumes UNIQUE(email) or equivalent ON CONFLICT target by email.
-                    cur.execute("""
-                        INSERT INTO user_roles (email, client_id, role)
-                        VALUES (%s, %s, %s)
-                        ON CONFLICT (email) DO UPDATE
-                        SET role = EXCLUDED.role
-                    """, (email, client_id, "admin"))
-                else:
-                    cur.execute("""
-                        INSERT INTO user_roles (email, role)
-                        VALUES (%s, %s)
-                        ON CONFLICT (email) DO UPDATE
-                        SET role = EXCLUDED.role
-                    """, (email, "admin"))
+                cur.execute(
+                    """
+                    INSERT INTO asset.user_roles (user_id, role_id)
+                    VALUES (%s, %s)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (user_id, role_id)
+                )
 
                 # 4) Invalidate invite
                 cur.execute("""
-                    UPDATE clients
+                    UPDATE common.clients
                     SET temp_pw_hash = NULL,
                         invite_expires_at = NULL
                     WHERE client_id = %s
@@ -469,13 +466,14 @@ class UserService:
                 },
             }
 
-        except psycopg2.IntegrityError:
-            conn.rollback()
+        except IntegrityError:
+            _safe_rollback(conn)
             # Likely duplicate user/email
             return {"success": False, "error": "A user with this email/client_id already exists"}
         except Exception as e:
-            conn.rollback()
-            return {"success": False, "error": str(e)}
+            _safe_rollback(conn)
+            logger.error(f"complete_setup error: {e}")
+            return {"success": False, "error": "Failed to complete account setup"}
         finally:
             self.db.put_connection(conn)
 
@@ -500,12 +498,13 @@ class UserService:
                     return {"ok": False, "found": False, "message": "Email not found. Please sign up."}
 
                 # 2) rate-limit (uses created_at TIMESTAMP column)
-                cur.execute(f"""
+                cutoff_time = _utcnow() - dt.timedelta(minutes=RESET_REQ_LIMIT_WINDOW_MIN)
+                cur.execute("""
                     SELECT COUNT(*) AS cnt
                     FROM common.password_reset
                     WHERE user_id = %s
-                    AND created_dt > (now() - interval '{RESET_REQ_LIMIT_WINDOW}')
-                """, (user["user_id"],))
+                    AND created_dt > %s
+                """, (user["user_id"], cutoff_time))
                 if (cur.fetchone() or {}).get("cnt", 0) >= RESET_REQ_LIMIT_COUNT:
                     return {"ok": False, "found": True, "message": "Too many requests. Try again later."}
 
@@ -522,7 +521,7 @@ class UserService:
 
             conn.commit()
         except Exception:
-            conn.rollback()
+            _safe_rollback(conn)
             raise
         finally:
             self.db.put_connection(conn)
@@ -533,8 +532,7 @@ class UserService:
                 reset_url = f"{base_url.rstrip('/')}/reset-password?token={token}"
                 self._send_reset_email(user["email"], reset_url, ttl_min=RESET_TOKEN_TTL_MIN)
             except Exception:
-                import logging
-                logging.getLogger(__name__).exception("forgot-password: email send failed")
+                logger.exception("forgot-password: email send failed")
 
         # Return ok + (optionally) the token if caller wants to craft the link instead.
         return {
@@ -557,8 +555,7 @@ class UserService:
             send_email(subject, body, to_email=to_email)
         except Exception:
             # swallow; don't break the request
-            import logging
-            logging.getLogger(__name__).exception("forgot-password: send_email failed")
+            logger.exception("forgot-password: send_email failed")
 
 
     def reset_password(self, token: str, new_password: str) -> dict:
@@ -611,15 +608,16 @@ class UserService:
             conn.commit()
             return {"ok": True, "message": "Password updated. You can now log in."}
         except Exception as e:
-            conn.rollback()
+            _safe_rollback(conn)
             return {"ok": False, "message": "Server error."}
         finally:
             self.db.put_connection(conn)
 
 
-    async def register_user(self, email: str, client_id: int, password: str) -> dict:
+    async def register_user(self, email: str, client_id: int | str, password: str) -> dict:
         """
         Create a user in common.users and ensure they have a role in asset.user_roles.
+        Accepts client_id as int or client_code as string - both are verified against database.
         Returns {"success": True} or {"success": False, "error": "..."}.
         """
         e = (email or "").strip().lower()
@@ -628,23 +626,30 @@ class UserService:
             return {"success": False, "error": "missing_fields"}
 
         try:
-            client_id_int = int(client_id)
-        except Exception:
-            return {"success": False, "error": "invalid_client_id"}
-
-        try:
             pw_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
         except Exception as e:
-            print("BCRYPT ERROR:", repr(e))
+            logger.error(f"BCRYPT ERROR: {repr(e)}")
             return {"success": False, "error": "hash_failed"}
 
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # 1) Ensure client exists
-                cur.execute("SELECT 1 FROM common.clients WHERE client_id=%s", (client_id_int,))
-                if not cur.fetchone():
-                    return {"success": False, "error": f"client_not_found:{client_id_int}"}
+                # 1) Resolve and verify client - accepts client_id (int) or client_code (string)
+                client_id_int = None
+
+                # Try to parse as int first (handles both int and numeric string like "1")
+                try:
+                    client_id_int = int(client_id)
+                    cur.execute("SELECT client_id FROM common.clients WHERE client_id = %s", (client_id_int,))
+                except (ValueError, TypeError):
+                    # Not an int - treat as client_code string
+                    client_code = str(client_id).strip()
+                    cur.execute("SELECT client_id FROM common.clients WHERE client_code = %s", (client_code,))
+
+                row = cur.fetchone()
+                if not row:
+                    return {"success": False, "error": f"client_not_found:{client_id}"}
+                client_id_int = row[0]  # Get verified client_id from database
 
                 # 2) Insert user into common.users (email unique)
                 cur.execute(
@@ -682,8 +687,9 @@ class UserService:
             return {"success": True}
 
         except Exception as ex:
-            conn.rollback()
-            return {"success": False, "error": str(ex)}
+            _safe_rollback(conn)
+            logger.error(f"register_user error: {ex}")
+            return {"success": False, "error": "Failed to register user"}
         finally:
             self.db.put_connection(conn)
 
@@ -700,7 +706,7 @@ class UserService:
             with conn.cursor() as cur:
                 # IMPORTANT: use common.users and password_hash + crypt()
                 cur.execute("""
-                    SELECT client_id, email, password_hash
+                    SELECT user_id, client_id, email, password_hash
                     FROM common.users
                     WHERE lower(email) = %s
                     AND is_active = TRUE
@@ -709,22 +715,10 @@ class UserService:
                 row = cur.fetchone()
 
             if not row:
-                return {"success": False, "error": "user_not_found"} 
+                return {"success": False, "error": "user_not_found"}
 
-            client_id, db_email, pw_hash = row
-                   
-            '''cur.execute("""
-                            SELECT client_code
-                            FROM common.clients
-                            WHERE client_id = %s
-                            LIMIT 1 
-                            """, (client_id,))
-            row = cur.fetchone()
-            if not row:
-                return []
-            (client_code,) = row
-            print("printing client code", client_code) '''
-            
+            user_id, client_id, db_email, pw_hash = row
+
             # 👉 2) verify in Python using bcrypt
             if not pw_hash:
                 return {"success": False, "error": "no_password_set"}
@@ -732,15 +726,18 @@ class UserService:
             ok = False
             try:
                 ok = bcrypt.checkpw(pwd.encode("utf-8"), pw_hash.encode("utf-8"))
-            except Exception:
+            except Exception as e:
+                logger.warning(f"bcrypt.checkpw failed: {e}")
                 ok = False
 
             if not ok:
                 return {"success": False, "error": "bad_password"}
 
-            now = utcnow()
+            now = _utcnow()
             exp = now + dt.timedelta(hours=24)
             payload = {
+                "sub": e,
+                "user_id": user_id,
                 "email": e,
                 "client_id": client_id,
                 "iat": int(now.timestamp()),
@@ -754,8 +751,9 @@ class UserService:
             return {"success": True, "token": token}
 
         except Exception as ex:
-            conn.rollback()
-            return {"success": False, "error": str(ex)}
+            _safe_rollback(conn)
+            logger.error(f"login_user error: {ex}")
+            return {"success": False, "error": "Login failed"}
         finally:
             self.db.put_connection(conn)
 
@@ -793,11 +791,7 @@ class UserService:
                     return None
 
                 email_, role_name, client_id = row
-                print("Printing email, rolename, client id", email, role_name, client_id)
                 role = (role_name or 'Technician').lower()
-                #client_str = str(client_value)
-                print("printing client_value and type:", client_id, type(client_id))
-                #print("Printing client_str:", client_str)
                    
                 cur.execute("""
                             SELECT client_code
@@ -807,9 +801,8 @@ class UserService:
                             """, (client_id,))
                 row = cur.fetchone()
                 if not row:
-                    return []                    
+                    return []
                 (client_code,) = row
-                print("printing client code", client_code)
 
                 # manager/technician facility permissions (per-email flags)
                 cur.execute("""

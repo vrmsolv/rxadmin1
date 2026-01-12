@@ -50,15 +50,23 @@ export type LicenseMap = Record<string, boolean>;
 
 /**
  * Response from GET /api/modules
+ *
+ * Matches BE Pydantic model: ModulesResponse
+ * @see Backend/modules/licensing/schemas/license_schemas.py
  */
 export interface ModulesResponse {
+  success: boolean;
   modules: LicenseMap;
 }
 
 /**
  * Response from GET /api/modules/{name}
+ *
+ * Matches BE Pydantic model: ModuleCheckResponse
+ * @see Backend/modules/licensing/schemas/license_schemas.py
  */
 export interface ModuleCheckResponse {
+  success: boolean;
   module: string;
   licensed: boolean;
 }
@@ -94,16 +102,20 @@ class LicenseService {
    */
   async getModuleLicenses(): Promise<LicenseResult<LicenseMap>> {
     try {
-      console.log('[LicenseService] Fetching module licenses');
-      
-      const response = await ApiClient.get<ModulesResponse>(this.baseEndpoint);
-      
-      console.log('[LicenseService] Raw response:', response);
-      
+      const response = await ApiClient.get<ModulesResponse & { success?: boolean }>(this.baseEndpoint);
+
+      // Check for API-level success flag (standardized format)
+      if (response.success === false) {
+        return {
+          success: false,
+          error: (response as any).error || 'Request failed',
+        };
+      }
+
       // Handle different response structures from ApiClient
       // ApiClient may return { data: { modules: {...} } } or { modules: {...} } directly
       let modules: LicenseMap | undefined;
-      
+
       if (response.data?.modules) {
         // Standard wrapped response: { data: { modules: {...} } }
         modules = response.data.modules;
@@ -111,7 +123,7 @@ class LicenseService {
         // Direct response: { modules: {...} }
         modules = (response as unknown as ModulesResponse).modules;
       }
-      
+
       if (!modules) {
         console.warn('[LicenseService] Invalid response format:', response);
         return {
@@ -120,9 +132,6 @@ class LicenseService {
         };
       }
 
-      console.log('[LicenseService] Licenses fetched:', modules);
-      console.log('[LicenseService] Module count:', Object.keys(modules).length);
-      
       return {
         success: true,
         data: modules,
@@ -152,24 +161,31 @@ class LicenseService {
    */
   async checkModuleLicense(moduleName: string): Promise<LicenseResult<boolean>> {
     try {
-      console.log(`[LicenseService] Checking license for: ${moduleName}`);
-      
-      const response = await ApiClient.get<ModuleCheckResponse>(
+      const response = await ApiClient.get<ModuleCheckResponse & { success?: boolean }>(
         `${this.baseEndpoint}/${moduleName}`
       );
-      
-      if (response.data === undefined) {
+
+      // Check for API-level success flag (standardized format)
+      if (response.success === false) {
+        return {
+          success: false,
+          error: (response as any).error || 'Request failed',
+        };
+      }
+
+      // Handle response - ApiClient may return wrapped or direct format
+      const licensed = response.data?.licensed ?? (response as unknown as ModuleCheckResponse)?.licensed;
+
+      if (licensed === undefined) {
         return {
           success: false,
           error: 'Invalid response from server',
         };
       }
 
-      console.log(`[LicenseService] ${moduleName} licensed:`, response.data.licensed);
-      
       return {
         success: true,
-        data: response.data.licensed,
+        data: licensed,
       };
     } catch (error) {
       console.error(`[LicenseService] Failed to check license for ${moduleName}:`, error);

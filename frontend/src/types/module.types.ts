@@ -227,34 +227,56 @@ export interface UserInfo {
 }
 
 /**
- * Quick Stats Configuration (PLACEHOLDER)
- * TODO: Remove or implement based on team decision
+ * Quick Stats Configuration
+ *
+ * Used by ModuleCard to display per-module statistics.
+ * Currently shows placeholder text ("No data yet").
+ *
+ * FUTURE IMPLEMENTATION:
+ * When backend stats API is ready:
+ * 1. Add GET /api/modules/{name}/stats endpoint
+ * 2. Create statsService.ts to fetch real data
+ * 3. Pass stats via ModuleCard props or fetch in component
+ *
+ * @see ModuleCard.tsx STATS_PLACEHOLDER constant
+ * @see ModuleLanding.tsx showStats flag
  */
 export interface ModuleStats {
-  /** Display label for the stat */
+  /** Display label for the stat (e.g., "12 pending requests") */
   label: string;
-  
-  /** Whether to highlight this stat */
+
+  /** Whether to highlight this stat (visual emphasis) */
   highlight: boolean;
 }
 
 /**
  * Notification Item
- * Structure for notification dropdown items
+ *
+ * Structure for notification dropdown items.
+ * Currently notifications show "Coming Soon" empty state.
+ *
+ * FUTURE IMPLEMENTATION:
+ * When backend notification API is ready:
+ * 1. Create notifications table in database
+ * 2. Add GET /api/notifications endpoint
+ * 3. Create notificationService.ts
+ * 4. Implement real-time updates (polling or WebSocket)
+ *
+ * @see ModuleLanding.tsx notifications dropdown
  */
 export interface NotificationItem {
   /** Unique identifier */
   id: string | number;
-  
+
   /** Notification title */
   title: string;
-  
+
   /** Notification message/description */
   message: string;
-  
+
   /** Time ago string (e.g., "5m ago") */
   time: string;
-  
+
   /** Whether notification is unread */
   unread: boolean;
 }
