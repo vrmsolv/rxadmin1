@@ -5,18 +5,27 @@
  * Location: src/contexts/AuthContext.tsx
  *
  * ============================================================================
+ * AUTHENTICATION METHOD
+ * ============================================================================
+ * Auth is handled via HttpOnly cookies (not Authorization headers).
+ * - Backend sets "token" cookie on login/MFA completion
+ * - Browser automatically sends cookie with each request
+ * - Frontend cannot read the token (XSS protection)
+ * - Session expiry (expiresAt) is tracked separately for UI warnings
+ *
+ * ============================================================================
  * STATE MANAGEMENT
  * ============================================================================
  * Uses useReducer for atomic state updates to prevent race conditions.
- * This ensures all related auth state (token, user, flags) update together.
+ * This ensures all related auth state (user, flags) update together.
  *
  * ============================================================================
  * AUTHENTICATION FLOW
  * ============================================================================
- * 1. User logs in → pendingToken stored → isMfaPending = true
- * 2. User completes MFA (email OR authenticator) → full JWT token
- * 3. Token stored → isAuthenticated = true → user data fetched
- * 4. Token expires or 401 → logout → redirect to login
+ * 1. User logs in → MFA required → isMfaPending = true
+ * 2. User completes MFA → cookie set by backend → expiresAt returned
+ * 3. isAuthenticated = true → user data fetched from /me
+ * 4. Cookie expires or 401 → logout → redirect to login
  *
  * ============================================================================
  * 401 UNAUTHORIZED HANDLING (Dual Layer)
@@ -29,17 +38,20 @@
  * HELPER FUNCTIONS (For Team)
  * ============================================================================
  * Instead of exposing raw dispatch(), we provide simple functions:
- * - setToken(token) - Complete authentication
- * - setPendingToken(token) - Set MFA pending state
- * - logout() - Clear all auth state
+ * - setAuthenticated(expiresAt) - Complete authentication after login/MFA
+ * - setMfaPending() - Set MFA pending state
+ * - logout() - Clear all auth state (calls backend to clear cookie)
  *
  * These hide useReducer complexity from the team.
  * ============================================================================
  */
 
-import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useReducer, useEffect, useCallback, useRef, useState } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../services/client';
+import { SessionExpiryWarning } from '../components/common/SessionExpiryWarning';
+import { IdleTimeoutWarning } from '../components/common/IdleTimeoutWarning';
+import { useIdleTimeout } from '../hooks/useIdleTimeout';
 
 // ===== TYPE DEFINITIONS =====
 // Note: User type imported from services/client.ts (single source of truth)
@@ -48,20 +60,28 @@ export type { User };
 interface AuthState {
   isAuthenticated: boolean;
   isMfaPending: boolean;
-  token: string | null;
-  pendingToken: string | null;
   user: User | null;
   userRole: string | null;
   loading: boolean;
 }
 
 interface AuthContextType extends AuthState {
-  login: (token: string) => void;
-  setToken: (token: string) => void;
+  /** @deprecated Use setAuthenticated instead */
+  login: (expiresAt?: number) => void;
+  /** @deprecated Use setAuthenticated instead */
+  setToken: (expiresAt?: number) => void;
+  setAuthenticated: (expiresAt?: number) => void;
+  setMfaPending: () => void;
+  /** @deprecated No longer needed */
   setPendingToken: (token: string) => void;
   logout: () => void;
   authFetch: (url: string, options?: RequestInit) => Promise<Response>;
+  refreshSession: () => Promise<boolean>;
+  sessionExpiresAt: number | null;
 }
+
+// Session expiry warning threshold (5 minutes in seconds)
+const SESSION_WARNING_THRESHOLD_SECONDS = 5 * 60;
 
 // ===== STATE REDUCER =====
 
@@ -76,17 +96,17 @@ interface AuthContextType extends AuthState {
  *    - Use: During initial auth restore or async operations
  *
  * 2. SET_AUTHENTICATED
- *    - Full login complete (user passed MFA)
- *    - Payload: { token, user, role }
+ *    - Full login complete (user passed MFA, cookie set by backend)
+ *    - Payload: { user, role } (token is now in HttpOnly cookie)
  *    - Effects:
  *      • Sets isAuthenticated = true
- *      • Clears pendingToken
+ *      • Clears isMfaPending
  *      • Stores user data
  *      • Sets loading = false
  *
  * 3. SET_MFA_PENDING
  *    - User logged in, waiting for MFA verification
- *    - Payload: pendingToken string
+ *    - No payload (cookie manages pending state)
  *    - Effects:
  *      • Sets isMfaPending = true
  *      • Sets isAuthenticated = false
@@ -95,7 +115,7 @@ interface AuthContextType extends AuthState {
  * 4. SET_USER
  *    - Updates user data after API fetch
  *    - Payload: { user, role }
- *    - Use: After successful /api/me call
+ *    - Use: After successful /core-api/v1/me call
  *
  * 5. LOGOUT
  *    - Clears all authentication state
@@ -103,21 +123,19 @@ interface AuthContextType extends AuthState {
  *    - Effects: Resets to initial state (except loading = false)
  *
  * Example Usage (internal only, team uses helper functions):
- *   dispatch({ type: 'SET_AUTHENTICATED', payload: { token, user, role }});
+ *   dispatch({ type: 'SET_AUTHENTICATED', payload: { user, role }});
  *   dispatch({ type: 'LOGOUT' });
  */
 type AuthAction =
   | { type: 'SET_LOADING'; payload: boolean }
-  | { type: 'SET_AUTHENTICATED'; payload: { token: string; user: User | null; role: string | null } }
-  | { type: 'SET_MFA_PENDING'; payload: string }
+  | { type: 'SET_AUTHENTICATED'; payload: { user: User | null; role: string | null } }
+  | { type: 'SET_MFA_PENDING' }
   | { type: 'SET_USER'; payload: { user: User; role: string } }
   | { type: 'LOGOUT' };
 
 const initialState: AuthState = {
   isAuthenticated: false,
   isMfaPending: false,
-  token: null,
-  pendingToken: null,
   user: null,
   userRole: null,
   loading: true,
@@ -133,10 +151,9 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         ...state,
         isAuthenticated: true,
         isMfaPending: false,
-        token: action.payload.token,
-        pendingToken: null,
-        user: action.payload.user,
-        userRole: action.payload.role,
+        // Preserve existing user if payload.user is null (restoreAuth case)
+        user: action.payload.user ?? state.user,
+        userRole: action.payload.role ?? state.userRole,
         loading: false,
       };
 
@@ -145,8 +162,6 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         ...state,
         isAuthenticated: false,
         isMfaPending: true,
-        token: null,
-        pendingToken: action.payload,
         user: null,
         userRole: null,
         loading: false,
@@ -170,54 +185,21 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
   }
 }
 
-// ===== UTILITY FUNCTIONS =====
-
-/**
- * Parse JWT Token
- *
- * ⚠️ SECURITY WARNING ⚠️
- * This is for CLIENT-SIDE UX ONLY - NOT for security or authorization!
- *
- * Use cases (valid):
- * - Check token expiry to prevent unnecessary API calls
- * - Read role for UI display
- * - Extract user info for analytics
- *
- * DO NOT use for:
- * - Authorization decisions (always validate on backend)
- * - Trusting user permissions
- * - Security-critical operations
- *
- * The backend MUST validate all tokens. Client-side parsing is convenience only.
- */
-function parseJwt(token: string): { exp?: number; role?: string } {
-  try {
-    const base64Url = token.split('.')[1];
-    if (!base64Url) {
-      console.warn('[AuthContext] Invalid JWT format: missing payload section');
-      return {};
-    }
-
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch (error) {
-    console.warn('[AuthContext] Failed to parse JWT token:', error);
-    return {};
-  }
-}
-
 // ===== CONTEXT =====
+// Note: parseJwt function removed - JWT token is now stored in HttpOnly cookie
+// and cannot be read by JavaScript. Session expiry is tracked via expiresAt
+// returned from login/MFA/refresh endpoints.
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(authReducer, initialState);
+
+  // Session expiry warning state
+  const [showExpiryWarning, setShowExpiryWarning] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [isExtending, setIsExtending] = useState(false);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
 
   /**
    * Singleton flag to prevent double-logout
@@ -231,9 +213,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Hides dispatch complexity from team
    *
    * Handles:
-   * - Clearing localStorage
+   * - Calling backend to clear HttpOnly cookie
+   * - Clearing legacy localStorage items
    * - Resetting auth state
    * - Preventing duplicate logout calls
+   * - Clearing session expiry warning state
    */
   const logout = useCallback(() => {
     // Prevent double-logout
@@ -243,17 +227,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     isLoggingOut.current = true;
 
-    // Clear storage
-    localStorage.removeItem('token');
-    localStorage.removeItem('pendingToken');
+    // Clear session expiry state immediately (UI feedback)
+    setShowExpiryWarning(false);
+    setSessionExpiresAt(null);
+    setRemainingSeconds(0);
 
-    // Reset state
+    // Reset state immediately
     dispatch({ type: 'LOGOUT' });
 
-    // Reset flag after delay to allow rapid re-login if needed
-    setTimeout(() => {
-      isLoggingOut.current = false;
-    }, 1000);
+    // Call backend to clear HttpOnly cookie (async, fire-and-forget)
+    // authService.logout() also clears legacy localStorage items
+    authService.logout().finally(() => {
+      // Reset flag after backend call completes
+      setTimeout(() => {
+        isLoggingOut.current = false;
+      }, 500);
+    });
   }, []);
 
   /**
@@ -263,14 +252,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * {
    *   success: boolean,
    *   user?: User,
+   *   expiresAt?: number,
    *   error?: string
    * }
    *
-   * Called after successful authentication to get full user profile
+   * Called after successful authentication to get full user profile.
+   * Auth is via HttpOnly cookie - no token parameter needed.
    */
   const fetchUserData = useCallback(
-    async (_token: string): Promise<void> => {
-      // Note: _token parameter kept for API consistency; getCurrentUser reads from localStorage
+    async (): Promise<{ success: boolean; role?: string; expiresAt?: number }> => {
       try {
         const result = await authService.getCurrentUser();
 
@@ -282,6 +272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             type: 'SET_USER',
             payload: { user: result.user, role },
           });
+          return { success: true, role, expiresAt: result.expiresAt };
         } else {
           console.warn('[AuthContext] Invalid user response, logging out', {
             success: result.success,
@@ -289,14 +280,87 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             error: result.error
           });
           logout();
+          return { success: false };
         }
       } catch (error) {
         console.error('[AuthContext] Error fetching user data:', error);
         logout();
+        return { success: false };
       }
     },
     [logout]
   );
+
+  /**
+   * HELPER FUNCTION: Refresh session
+   * Extends the user's session by requesting a new token
+   *
+   * Called when:
+   * - User clicks "Extend Session" in expiry warning modal
+   *
+   * Backend sets new HttpOnly cookie and returns expiresAt timestamp.
+   *
+   * @returns true if refresh successful, false otherwise
+   */
+  const refreshSession = useCallback(async (): Promise<boolean> => {
+    setIsExtending(true);
+    try {
+      const result = await authService.refreshToken();
+
+      if (result.success) {
+        // Update session expiry from response
+        if (result.expiresAt) {
+          setSessionExpiresAt(result.expiresAt);
+        }
+
+        // Hide warning modal
+        setShowExpiryWarning(false);
+        return true;
+      } else {
+        console.error('[AuthContext] Failed to refresh session:', result.error);
+        return false;
+      }
+    } catch (error) {
+      console.error('[AuthContext] Error refreshing session:', error);
+      return false;
+    } finally {
+      setIsExtending(false);
+    }
+  }, []);
+
+  /**
+   * Session expiry timer
+   * Checks token expiry every second and shows warning when < 5 minutes remaining
+   */
+  useEffect(() => {
+    if (!state.isAuthenticated || !sessionExpiresAt) return;
+
+    const checkExpiry = () => {
+      const now = Date.now();
+      const remaining = Math.max(0, Math.floor((sessionExpiresAt - now) / 1000));
+
+      setRemainingSeconds(remaining);
+
+      // Show warning when less than threshold remaining
+      if (remaining > 0 && remaining <= SESSION_WARNING_THRESHOLD_SECONDS && !showExpiryWarning) {
+        setShowExpiryWarning(true);
+      }
+
+      // Auto-logout when expired (shouldn't happen if modal is shown)
+      if (remaining === 0) {
+        logout();
+        window.location.href = '/login?sessionExpired=true';
+      }
+    };
+
+    // Check immediately
+    checkExpiry();
+
+    // Check every second
+    const timer = setInterval(checkExpiry, 1000);
+
+    return () => clearInterval(timer);
+  }, [state.isAuthenticated, sessionExpiresAt, showExpiryWarning, logout]);
 
   /**
    * Listen for 401 unauthorized events from ApiClient
@@ -328,83 +392,95 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Restore authentication state on mount
-   * Checks localStorage for existing tokens and validates them
+   *
+   * Since auth is now via HttpOnly cookie, we can't check localStorage.
+   * Instead, we call /me to see if the cookie is valid.
    */
   useEffect(() => {
     const restoreAuth = async () => {
       dispatch({ type: 'SET_LOADING', payload: true });
 
-      const storedToken = localStorage.getItem('token');
-      const storedPending = localStorage.getItem('pendingToken');
+      // Try to fetch user data - if cookie is valid, this will succeed
+      const result = await fetchUserData();
 
-      // Check for full authentication token
-      if (storedToken) {
-        const { exp, role } = parseJwt(storedToken);
-        const isExpired = exp ? exp * 1000 < Date.now() : false;
+      if (result.success) {
+        // User is authenticated - cookie was valid
+        dispatch({
+          type: 'SET_AUTHENTICATED',
+          payload: { user: null, role: result.role || null },
+        });
 
-        if (isExpired) {
-          console.warn('[AuthContext] Stored token expired, clearing');
-          localStorage.removeItem('token');
-          dispatch({ type: 'LOGOUT' });
-        } else {
-          dispatch({
-            type: 'SET_AUTHENTICATED',
-            payload: { token: storedToken, user: null, role: role || null },
-          });
-          await fetchUserData(storedToken);
+        // Restore session expiry timestamp for warning UI
+        // /me now returns expires_at calculated from JWT exp claim
+        if (result.expiresAt) {
+          setSessionExpiresAt(result.expiresAt);
         }
-      }
-      // Check for pending MFA token
-      else if (storedPending) {
-        dispatch({ type: 'SET_MFA_PENDING', payload: storedPending });
-      }
-      // No tokens found
-      else {
+      } else {
+        // No valid session - user needs to log in
         dispatch({ type: 'SET_LOADING', payload: false });
       }
+
+      // Clean up legacy localStorage items from previous implementation
+      localStorage.removeItem('token');
+      localStorage.removeItem('pendingToken');
     };
 
     restoreAuth();
   }, [fetchUserData]);
 
   /**
-   * HELPER FUNCTION: Set authentication token
-   * Called after successful MFA completion
+   * HELPER FUNCTION: Set authenticated state
+   * Called after successful login or MFA completion
    *
    * Handles:
-   * - Storing token in localStorage
-   * - Clearing pending MFA token
+   * - Setting session expiry timestamp (for UI warning)
    * - Updating auth state
    * - Fetching user profile
+   *
+   * Note: The HttpOnly cookie is set by the backend - we just need to
+   * track the expiresAt for the session expiry warning UI.
+   *
+   * @param expiresAt - Session expiry timestamp in milliseconds (from backend response)
    */
-  const setToken = useCallback(
-    (newToken: string) => {
-      localStorage.setItem('token', newToken);
-      localStorage.removeItem('pendingToken');
+  const setAuthenticated = useCallback(
+    (expiresAt?: number) => {
+      // Set session expiry timestamp for UI warning
+      if (expiresAt) {
+        setSessionExpiresAt(expiresAt);
+      }
 
-      const { role } = parseJwt(newToken);
       dispatch({
         type: 'SET_AUTHENTICATED',
-        payload: { token: newToken, user: null, role: role || null },
+        payload: { user: null, role: null },
       });
 
-      fetchUserData(newToken);
+      // Fetch user profile
+      fetchUserData();
     },
     [fetchUserData]
   );
 
+  // Backward compatibility aliases
+  const setToken = setAuthenticated;
+  const login = setAuthenticated;
+
   /**
-   * HELPER FUNCTION: Set pending token
-   * Called after initial login, before MFA verification
+   * HELPER FUNCTION: Set MFA pending state
+   * Called after initial login when MFA is required
    *
-   * Handles:
-   * - Storing pending token
-   * - Setting MFA pending state
-   * - User stays on MFA verification page
+   * The pending_user_email cookie is managed by the backend.
+   * This just sets the UI state.
    */
-  const setPendingToken = useCallback((pendingToken: string) => {
-    localStorage.setItem('pendingToken', pendingToken);
-    dispatch({ type: 'SET_MFA_PENDING', payload: pendingToken });
+  const setMfaPending = useCallback(() => {
+    dispatch({ type: 'SET_MFA_PENDING' });
+  }, []);
+
+  /**
+   * @deprecated Use setMfaPending() instead
+   * Kept for backward compatibility
+   */
+  const setPendingToken = useCallback((_token: string) => {
+    dispatch({ type: 'SET_MFA_PENDING' });
   }, []);
 
   /**
@@ -414,33 +490,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Prefer using ApiClient.get/post/put/delete for new code.
    *
    * Features:
-   * - Automatically adds Authorization header
+   * - Includes credentials for HttpOnly cookie auth
    * - Adds Content-Type for POST/PUT
    * - Handles 401 as safety net (ApiClient is primary handler)
-   * - Includes credentials for cookies
    *
    * Usage:
-   *   const response = await authFetch('/api/assets');
+   *   const response = await authFetch('/assets');
    *   const data = await response.json();
    */
   const authFetch = useCallback(
     async (url: string, options: RequestInit = {}): Promise<Response> => {
-      // Normalize URL to match ApiClient behavior
+      // Prepend VITE_API_URL base (same as ApiClient in client.ts)
+      const apiBaseUrl = import.meta.env.VITE_API_URL || '/core-api/v1';
       let normalizedUrl = url;
 
-      // If relative URL without /api prefix, add it
-      if (url.startsWith('/') && !url.startsWith('/api/')) {
-        normalizedUrl = `/api${url}`;
+      // If relative URL without the base prefix, add it
+      if (url.startsWith('/') && !url.startsWith(apiBaseUrl)) {
+        normalizedUrl = `${apiBaseUrl}${url}`;
       }
 
       const headers: Record<string, string> = {
         ...(options.headers as Record<string, string> || {}),
       };
 
-      // Add auth token if available
-      if (state.token) {
-        headers['Authorization'] = `Bearer ${state.token}`;
-      }
+      // Auth is now via HttpOnly cookie - no Authorization header needed
+      // The cookie is automatically sent with credentials: 'include'
 
       // Add Content-Type for POST/PUT if not specified
       if ((options.method === 'POST' || options.method === 'PUT') && !headers['Content-Type'] && !(options.body instanceof FormData)) {
@@ -469,20 +543,68 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw error;
       }
     },
-    [state.token, logout]
+    [logout]
   );
+
+  // ===== IDLE TIMEOUT =====
+  /**
+   * Idle Timeout Handler
+   *
+   * Tracks user activity (mouse, keyboard, scroll, click) and shows
+   * a warning after 15 minutes of inactivity. Logs out after 2 more minutes.
+   *
+   * Note: This is separate from session expiry (JWT timeout).
+   * - Session expiry: JWT expires after 12 hours (configurable)
+   * - Idle timeout: User inactive for 15 minutes
+   */
+  const handleIdleLogout = useCallback(() => {
+    logout();
+    window.location.href = '/login?idleTimeout=true';
+  }, [logout]);
+
+  const {
+    showWarning: showIdleWarning,
+    remainingSeconds: idleRemainingSeconds,
+    resetIdleTimer,
+  } = useIdleTimeout({
+    onLogout: handleIdleLogout,
+    enabled: state.isAuthenticated,
+  });
 
   // Assemble context value
   const value: AuthContextType = {
     ...state,
-    login: setToken, // Alias for backwards compatibility
-    setToken,
-    setPendingToken,
+    login,             // Alias for setAuthenticated (backward compat)
+    setToken,          // Alias for setAuthenticated (backward compat)
+    setAuthenticated,  // Preferred method
+    setMfaPending,     // Set MFA pending state
+    setPendingToken,   // Deprecated, kept for backward compat
     logout,
     authFetch,
+    refreshSession,
+    sessionExpiresAt,
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {/* Session Expiry Warning (JWT timeout - 5 min before expiry) */}
+      <SessionExpiryWarning
+        isOpen={showExpiryWarning && !showIdleWarning}
+        remainingSeconds={remainingSeconds}
+        onExtend={refreshSession}
+        onLogout={logout}
+        isExtending={isExtending}
+      />
+      {/* Idle Timeout Warning (15 min inactive - 2 min warning) */}
+      <IdleTimeoutWarning
+        isOpen={showIdleWarning}
+        remainingSeconds={idleRemainingSeconds}
+        onStayLoggedIn={resetIdleTimer}
+        onLogout={logout}
+      />
+    </AuthContext.Provider>
+  );
 };
 
 // ===== HOOK =====

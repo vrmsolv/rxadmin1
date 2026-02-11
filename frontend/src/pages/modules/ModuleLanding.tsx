@@ -20,6 +20,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
 
 // Context imports
 import { useAuth } from '../../contexts/AuthContext';
@@ -28,12 +29,14 @@ import { useLicense } from '../../contexts/LicenseContext';
 // Component imports
 import { ModuleGrid } from '../../components/modules/ModuleGrid';
 import { Toast, useToast } from '../../components/common/Toast';
+import { FacilitySelector } from '../../components/common/FacilitySelector';
 
 // Hook imports
 import { useModules } from '../../hooks/useModules';
 
 // Type imports
 import type { Module } from '../../types/module.types';
+import { TOAST_MESSAGES } from '../../types/module.types';
 
 // Style imports
 import styles from './ModuleLanding.module.css';
@@ -59,7 +62,7 @@ const showStats = true;
 const ModuleLanding: React.FC = () => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { isLicensed, loading: licenseLoading } = useLicense();
+  const { isLicensed, getModuleState, loading: licenseLoading, facilityId, setFacilityId } = useLicense();
   const { modules, isLoading, error, refetch } = useModules();
   const { toasts, showWarning, removeToast } = useToast();
   
@@ -75,6 +78,35 @@ const ModuleLanding: React.FC = () => {
   const [lastVisitedId, setLastVisitedId] = useState<string | null>(() => {
     return localStorage.getItem(LAST_VISITED_KEY);
   });
+
+  // Check if user is admin (for admin panel link and pending users badge)
+  const isAdmin = useMemo(() => {
+    return ['admin', 'superadmin'].includes(user?.role?.toLowerCase() || '');
+  }, [user?.role]);
+
+  // Build list of available facilities from user context
+  const availableFacilities = useMemo(() => {
+    const facilities: string[] = [];
+
+    // Add user's primary facility
+    if (user?.facility_id) {
+      facilities.push(user.facility_id);
+    }
+
+    // Add manager facilities (for users who manage multiple facilities)
+    if (user?.manager_facilities) {
+      user.manager_facilities.forEach((f) => {
+        if (!facilities.includes(f)) {
+          facilities.push(f);
+        }
+      });
+    }
+
+    return facilities;
+  }, [user?.facility_id, user?.manager_facilities]);
+
+  // Pending users count for header badge (admin users only)
+  const [pendingUsersCount, _setPendingUsersCount] = useState(0);
 
   // Close dropdowns when clicking outside
   useEffect(() => {
@@ -93,43 +125,67 @@ const ModuleLanding: React.FC = () => {
 
   /**
    * Check if user has role access for a module
+   *
+   * If user has no role at all (pending approval), they cannot access ANY module.
    */
   const hasRoleAccess = useCallback((requiredRole: string): boolean => {
+    // Pending approval users have no access to any module
     if (!user?.role) return false;
     return user.role === requiredRole;
   }, [user?.role]);
 
+
   /**
    * Handle module click
-   * 
+   *
    * All cards fire this - we check access and either navigate or show toast.
-   * 
+   * Toast messages are defined in TOAST_MESSAGES constant.
+   *
    * @param module - The clicked module
    * @param isModuleLicensed - Whether user has license
    * @param hasModuleRoleAccess - Whether user has role access
+   *
+   * @see TOAST_MESSAGES in module.types.ts
+   * @see Module_Landing_Todo.md for message spec
    */
   const handleModuleClick = useCallback((
-    module: Module, 
-    isModuleLicensed: boolean, 
+    module: Module,
+    _isModuleLicensed: boolean,
     hasModuleRoleAccess: boolean
   ) => {
-    // Not licensed → Toast
-    if (!isModuleLicensed) {
-      showWarning(`License Required: Your organization does not have a license for ${module.name}. Contact sales to unlock.`);
-      return;
+    // Get detailed module state for specific toast messages
+    const moduleState = getModuleState(module.id);
+
+    // Check module state and show appropriate toast
+    switch (moduleState) {
+      case 'maintenance':
+        showWarning(TOAST_MESSAGES.maintenance(module.name));
+        return;
+      case 'expired':
+        showWarning(TOAST_MESSAGES.expired(module.name));
+        return;
+      case 'suspended':
+        showWarning(TOAST_MESSAGES.suspended(module.name));
+        return;
+      case 'cancelled':
+        showWarning(TOAST_MESSAGES.cancelled(module.name));
+        return;
+      case 'no_license':
+        showWarning(TOAST_MESSAGES.no_license(module.name));
+        return;
     }
 
     // Licensed but no role access → Toast
     if (!hasModuleRoleAccess) {
-      showWarning(`Access Denied: ${module.name} requires admin privileges. Please contact your administrator.`);
+      showWarning(TOAST_MESSAGES.no_role(module.name));
       return;
     }
-    
+
     // All checks passed → Navigate
     localStorage.setItem(LAST_VISITED_KEY, module.id);
     setLastVisitedId(module.id);
     navigate(module.route);
-  }, [navigate, showWarning]);
+  }, [navigate, showWarning, getModuleState]);
 
   /**
    * Sort modules: Licensed first, then by displayOrder
@@ -170,9 +226,12 @@ const ModuleLanding: React.FC = () => {
     }
   }, [lastVisitedModule, isLicensed, hasRoleAccess, handleModuleClick]);
 
+  // Check if user is pending approval (LDAP user with no role)
+  const isPendingApproval = !user?.role;
+
   // User display info
   const userEmail = user?.email || 'User';
-  const userRole = user?.role || 'User';
+  const userRole = user?.role || (isPendingApproval ? 'Pending Approval' : 'User');
   const userName = userEmail.split('@')[0];
   const userInitials = userName.slice(0, 2).toUpperCase();
 
@@ -205,8 +264,35 @@ const ModuleLanding: React.FC = () => {
             <span className={styles.logoText}>MassRx</span>
           </div>
 
+          {/* Facility Selector - Shows when user has multiple facilities */}
+          <FacilitySelector
+            currentFacilityId={facilityId}
+            availableFacilities={availableFacilities}
+            onFacilityChange={setFacilityId}
+          />
+
           {/* Actions */}
           <div className={styles.headerActions}>
+            {/* Pending Users Badge - Admin only */}
+            {isAdmin && pendingUsersCount > 0 && (
+              <button
+                className={styles.pendingBadgeButton}
+                onClick={() => navigate('/admin?tab=users')}
+                aria-label={`${pendingUsersCount} pending user approvals`}
+                title="Pending user approvals"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span className={styles.pendingBadge}>
+                  {pendingUsersCount > 99 ? '99+' : pendingUsersCount}
+                </span>
+              </button>
+            )}
+
             {/*
               Notifications Dropdown
 
@@ -298,6 +384,20 @@ const ModuleLanding: React.FC = () => {
                       </svg>
                       Preferences
                     </button>
+                    {isAdmin && (
+                      <>
+                        <div className={styles.dropdownDivider} />
+                        <button
+                          className={styles.menuItem}
+                          onClick={() => { setShowUserMenu(false); navigate('/admin'); }}
+                        >
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                          </svg>
+                          Admin Panel
+                        </button>
+                      </>
+                    )}
                     <div className={styles.dropdownDivider} />
                     <button className={`${styles.menuItem} ${styles.danger}`} onClick={handleLogout}>
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -319,16 +419,51 @@ const ModuleLanding: React.FC = () => {
       <main className={styles.mainContent}>
         {/* Welcome Section */}
         <section className={styles.welcomeSection}>
-          <h1 className={styles.welcomeGreeting}>
-            {getGreeting()}, <span className={styles.welcomeName}>{userName}</span>
-          </h1>
-          <p className={styles.welcomeSubtitle}>
-            Select a module to continue your healthcare management workflow
-          </p>
+          <div className={styles.welcomeContent}>
+            <div>
+              <h1 className={styles.welcomeGreeting}>
+                {getGreeting()}, <span className={styles.welcomeName}>{userName}</span>
+              </h1>
+              <p className={styles.welcomeSubtitle}>
+                {isPendingApproval
+                  ? 'Your account is pending approval'
+                  : 'Select a module to continue your healthcare management workflow'}
+              </p>
+            </div>
+            {/* Quick Actions */}
+            {!isPendingApproval && (
+              <div className={styles.quickActions}>
+                <button
+                  className={styles.quickActionButton}
+                  onClick={() => navigate('/rxasset/work-orders/new')}
+                  title="Create a new work order"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  Create Work Order
+                </button>
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* Continue Banner */}
-        {lastVisitedModule && (
+        {/* Pending Approval Banner */}
+        {isPendingApproval && (
+          <div className={styles.pendingBanner}>
+            <AlertTriangle size={24} className={styles.pendingBannerIcon} />
+            <div className={styles.pendingBannerContent}>
+              <span className={styles.pendingBannerTitle}>Account Pending Approval</span>
+              <span className={styles.pendingBannerText}>
+                Your account has been created but you don&apos;t have access to any modules yet.
+                Please contact your administrator to request access.
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Continue Banner - hidden for pending approval users */}
+        {lastVisitedModule && !isPendingApproval && (
           <div
             className={styles.continueBanner}
             style={{ '--banner-color': lastVisitedModule.color } as React.CSSProperties}
@@ -368,6 +503,7 @@ const ModuleLanding: React.FC = () => {
           showStats={showStats}
           checkLicense={(moduleName) => licenseLoading ? true : isLicensed(moduleName)}
           checkRoleAccess={hasRoleAccess}
+          getModuleState={getModuleState}
         />
       </main>
 

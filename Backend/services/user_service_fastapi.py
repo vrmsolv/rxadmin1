@@ -15,7 +15,7 @@ from email.mime.text import MIMEText
 logger = logging.getLogger(__name__)
 
 from Backend.modules.common.config import (
-    SECRET_KEY, JWT_ALGORITHM, JWT_ISSUER, JWT_AUDIENCE,
+    SECRET_KEY, JWT_ALGORITHM, JWT_ISSUER, JWT_AUDIENCE, JWT_EXPIRY_HOURS,
     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_USE_TLS,
     RESET_TOKEN_TTL_MIN, RESET_REQ_LIMIT_COUNT, RESET_REQ_LIMIT_WINDOW_MIN
 )
@@ -165,7 +165,7 @@ class UserService:
 
     
     # -------- Email OTP (for MFA or passwordless) --------
-    async def create_email_otp(self, email: str, ttl_seconds: int = 600) -> dict:
+    async def create_email_otp(self, email: str, ttl_seconds: int = 300) -> dict:
         """
         Generate a 6-digit OTP, store its bcrypt hash for the user_id tied to 'email',
         throttle to 60s using last_sent_dt, and email (or log) the code.
@@ -283,7 +283,13 @@ class UserService:
             self.db.put_connection(conn)
 
     
-    async def issue_internal_session(self, email: str, client_id: int) -> dict:
+    async def issue_internal_session(
+        self,
+        email: str,
+        client_id: int,
+        auth_method: str = "local",
+        sso_provider: str | None = None,
+    ) -> dict:
         u_email = (email or "").strip().lower()
         if not u_email or not client_id:
             return {"success": False, "error": "Missing email/client_id"}
@@ -303,7 +309,9 @@ class UserService:
                     return {"success": False, "error": "user_not_found"}
                 user_id = r[0]
 
-                # get the user's top role via JOIN (Director > Manager > Technician)
+                # TODO: asset.roles/user_roles should be queried by the module
+                # (RxAsset), not the common auth layer. Move role resolution
+                # to the module's backend once role management is implemented there.
                 cur.execute("""
                     SELECT r.role_name
                     FROM asset.user_roles ur
@@ -317,17 +325,20 @@ class UserService:
                     LIMIT 1
                 """, (user_id,))
                 rr = cur.fetchone()
-                role = (rr[0] if rr else "Technician").lower()
+                role = rr[0].lower() if rr else None
 
             # issue JWT
             now = _utcnow()
-            exp = now + dt.timedelta(hours=12)
+            exp = now + dt.timedelta(hours=JWT_EXPIRY_HOURS)
             payload = {
                 "sub": u_email,
                 "user_id": user_id,
                 "email": u_email,
                 "client_id": client_id,
+                "tenant_id": client_id,  # Alias for AWS multi-tenancy
                 "role": role,
+                "auth_method": auth_method,
+                "sso_provider": sso_provider,
                 "iat": int(now.timestamp()),
                 "exp": int(exp.timestamp()),
                 "iss": JWT_ISSUER,
@@ -369,7 +380,7 @@ class UserService:
         - Validates JWT (must have action='complete_setup').
         - Validates that the client invite is still active and email matches.
         - Inserts user into `common.users` with bcrypt hash.
-        - Inserts admin role into `asset.user_roles`.
+        - Assigns admin role (first user for this client, invited by superadmin).
         - Clears invite metadata on `common.clients`.
         - Returns the created user payload.
         """
@@ -419,18 +430,18 @@ class UserService:
                 hashed = bcrypt.hashpw(new_password.strip().encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
                 cur.execute(
                     """
-                    INSERT INTO common.users (email, client_id, password_hash, is_active, mfa_enabled)
-                    VALUES (%s, %s, %s, TRUE, FALSE)
+                    INSERT INTO common.users (email, client_id, password_hash, is_active, mfa_enabled, updated_by)
+                    VALUES (%s, %s, %s, TRUE, FALSE, %s)
                     RETURNING user_id
                     """,
-                    (email, client_id, hashed)
+                    (email, client_id, hashed, email)
                 )
                 row = cur.fetchone()
                 if not row:
                     return {"success": False, "error": "Failed to create user"}
                 user_id = row[0]
 
-                # 3) Get admin role_id from asset.roles and insert into asset.user_roles
+                # 3) Assign admin role — this is the first user for this client (invited by superadmin)
                 cur.execute("SELECT role_id FROM asset.roles WHERE lower(role_name) = lower(%s) LIMIT 1", ("admin",))
                 role_row = cur.fetchone()
                 if not role_row:
@@ -497,16 +508,34 @@ class UserService:
                 if not user:
                     return {"ok": False, "found": False, "message": "Email not found. Please sign up."}
 
-                # 2) rate-limit (uses created_at TIMESTAMP column)
-                cutoff_time = _utcnow() - dt.timedelta(minutes=RESET_REQ_LIMIT_WINDOW_MIN)
+                # 2) rate-limit (sliding window)
+                now = _utcnow()
+                cutoff_time = now - dt.timedelta(minutes=RESET_REQ_LIMIT_WINDOW_MIN)
                 cur.execute("""
-                    SELECT COUNT(*) AS cnt
+                    SELECT created_dt
                     FROM common.password_reset
                     WHERE user_id = %s
                     AND created_dt > %s
+                    ORDER BY created_dt ASC
                 """, (user["user_id"], cutoff_time))
-                if (cur.fetchone() or {}).get("cnt", 0) >= RESET_REQ_LIMIT_COUNT:
-                    return {"ok": False, "found": True, "message": "Too many requests. Try again later."}
+                requests_in_window = cur.fetchall()
+
+                if len(requests_in_window) >= RESET_REQ_LIMIT_COUNT:
+                    # Calculate when oldest request falls off the window
+                    oldest_request = requests_in_window[0]["created_dt"]
+                    # Handle timezone-naive timestamps from DB
+                    if oldest_request.tzinfo is None:
+                        oldest_request = oldest_request.replace(tzinfo=dt.timezone.utc)
+                    retry_at = oldest_request + dt.timedelta(minutes=RESET_REQ_LIMIT_WINDOW_MIN)
+                    retry_after_seconds = max(0, int((retry_at - now).total_seconds()))
+                    retry_after_minutes = (retry_after_seconds + 59) // 60  # Round up to nearest minute
+
+                    return {
+                        "ok": False,
+                        "found": True,
+                        "message": f"Too many requests. Try again in {retry_after_minutes} minute{'s' if retry_after_minutes != 1 else ''}.",
+                        "retry_after_seconds": retry_after_seconds
+                    }
 
                 # 3) one-time token (store only hash)
                 token = new_token()
@@ -594,11 +623,39 @@ class UserService:
                 if (cur.fetchone() or {}).get("is_expired"):
                     return {"ok": False, "message": "This reset link has expired."}
 
-                # 3) update user password
-                hashed = bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-                cur.execute("UPDATE common.users SET password_hash = %s WHERE user_id = %s", (hashed, row["user_id"]))
+                # 3) get user email and current password hash for audit trail
+                cur.execute("""
+                    SELECT email, password_hash FROM common.users WHERE user_id = %s
+                """, (row["user_id"],))
+                user_row = cur.fetchone()
+                user_email = user_row["email"] if user_row else None
+                current_hash = user_row["password_hash"] if user_row else None
 
-                # 4) consume this token + optionally any other outstanding tokens for the user
+                # 4) check password history (prevent reuse of recent passwords)
+                from Backend.services.password_service import check_password_history, save_password_to_history
+                if check_password_history(row["user_id"], pw, cur):
+                    return {"ok": False, "message": "Cannot reuse a recent password. Please choose a different password."}
+
+                # 5) save current password to history before changing
+                if current_hash:
+                    save_password_to_history(row["user_id"], current_hash, user_email or 'system', cur)
+
+                # 6) update user password, track when it was changed and by whom
+                # Also clear any account lockout (user proved identity via email)
+                hashed = bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+                cur.execute("""
+                    UPDATE common.users
+                    SET password_hash = %s,
+                        password_set_dt = now(),
+                        password_changed_at = now(),
+                        updated_by = %s,
+                        failed_attempts = 0,
+                        locked_until = NULL
+                    WHERE user_id = %s
+                """, (hashed, user_email, row["user_id"]))
+
+                # 7) consume this token + all other outstanding tokens for the user
+                # (includes both 'forgot' and 'expired' token types)
                 cur.execute("""
                     UPDATE common.password_reset
                     SET used_dt = now()
@@ -606,6 +663,25 @@ class UserService:
                 """, (row["user_id"],))
 
             conn.commit()
+
+            # 8) Send notification email about password change
+            if user_email:
+                try:
+                    subject = "Your password has been reset"
+                    body = f"""Hello,
+
+Your password for your account ({user_email}) has been successfully reset.
+
+If you did not make this change, please contact support immediately.
+
+This is an automated security notification.
+"""
+                    send_email(subject, body, to_email=user_email)
+                    logger.info(f"Password reset notification sent to {user_email}")
+                except Exception as email_err:
+                    logger.warning(f"Failed to send password reset notification: {email_err}")
+                    # Don't fail the reset if notification fails
+
             return {"ok": True, "message": "Password updated. You can now log in."}
         except Exception as e:
             _safe_rollback(conn)
@@ -616,8 +692,9 @@ class UserService:
 
     async def register_user(self, email: str, client_id: int | str, password: str) -> dict:
         """
-        Create a user in common.users and ensure they have a role in asset.user_roles.
+        Create a user in common.users.
         Accepts client_id as int or client_code as string - both are verified against database.
+        Role assignment is handled separately by module-specific admin actions.
         Returns {"success": True} or {"success": False, "error": "..."}.
         """
         e = (email or "").strip().lower()
@@ -654,34 +731,20 @@ class UserService:
                 # 2) Insert user into common.users (email unique)
                 cur.execute(
                     """
-                    INSERT INTO common.users (client_id, email, password_hash, is_active, mfa_enabled)
-                    VALUES (%s, %s, %s, TRUE, FALSE)
+                    INSERT INTO common.users (client_id, email, password_hash, is_active, mfa_enabled, updated_by, password_changed_at)
+                    VALUES (%s, %s, %s, TRUE, FALSE, %s, NOW())
                     ON CONFLICT (email) DO NOTHING
                     RETURNING user_id
                     """,
-                    (client_id_int, e, pw_hash),
+                    (client_id_int, e, pw_hash, e),
                 )
                 row = cur.fetchone()
                 if not row:
                     return {"success": False, "error": "user_already_exists"}
                 user_id = row[0]
 
-                # 3) Ensure role exists (default: Technician). Adjust if you want Manager.
-                cur.execute("SELECT role_id FROM asset.roles WHERE lower(role_name)=lower(%s) LIMIT 1", ("Technician",))
-                rr = cur.fetchone()
-                if not rr:
-                    return {"success": False, "error": "roles_table_missing_technician"}
-                role_id = rr[0]
-
-                # 4) Insert into asset.user_roles
-                cur.execute(
-                    """
-                    INSERT INTO asset.user_roles (user_id, role_id)
-                    VALUES (%s, %s)
-                    ON CONFLICT DO NOTHING
-                    """,
-                    (user_id, role_id),
-                )
+                # Note: No role is assigned here — an admin must assign roles
+                # via the module-specific admin UI (e.g. RxAsset).
 
             conn.commit()
             return {"success": True}
@@ -704,12 +767,10 @@ class UserService:
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # IMPORTANT: use common.users and password_hash + crypt()
                 cur.execute("""
-                    SELECT user_id, client_id, email, password_hash
+                    SELECT user_id, client_id, email, password_hash, auth_method, is_active
                     FROM common.users
                     WHERE lower(email) = %s
-                    AND is_active = TRUE
                     LIMIT 1
                 """, (e,))
                 row = cur.fetchone()
@@ -717,7 +778,22 @@ class UserService:
             if not row:
                 return {"success": False, "error": "user_not_found"}
 
-            user_id, client_id, db_email, pw_hash = row
+            user_id, client_id, db_email, pw_hash, auth_method, is_active = row
+
+            if not is_active:
+                return {
+                    "success": False,
+                    "error": "account_inactive",
+                    "message": "Your account is inactive. Contact your administrator.",
+                }
+
+            # Reject SSO-only users trying password login
+            if auth_method == "oauth2" and not pw_hash:
+                return {
+                    "success": False,
+                    "error": "sso_only",
+                    "message": "This account uses SSO. Please sign in with your provider.",
+                }
 
             # 👉 2) verify in Python using bcrypt
             if not pw_hash:
@@ -733,8 +809,11 @@ class UserService:
             if not ok:
                 return {"success": False, "error": "bad_password"}
 
+            # Generate a short-lived pending token for MFA flow
+            # This token is replaced by the full session token after MFA verification
+            # 10-minute expiry matches the MFA session window (5 min) with buffer
             now = _utcnow()
-            exp = now + dt.timedelta(hours=24)
+            exp = now + dt.timedelta(minutes=10)
             payload = {
                 "sub": e,
                 "user_id": user_id,
@@ -744,6 +823,7 @@ class UserService:
                 "exp": int(exp.timestamp()),
                 "iss": JWT_ISSUER,
                 "aud": JWT_AUDIENCE,
+                "pending": True,  # Mark as pending (pre-MFA) token
             }
             token = pyjwt.encode(payload, SECRET_KEY, algorithm=JWT_ALGORITHM)
             if isinstance(token, bytes):
@@ -774,7 +854,8 @@ class UserService:
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # role + client_id (join via user_id → role_id)
+                # TODO: asset.roles/user_roles should be queried by the module
+                # (RxAsset), not the common auth layer.
                 cur.execute("""
                     SELECT
                     u.email,
@@ -838,45 +919,3 @@ class UserService:
         finally:
             self.db.put_connection(conn)
 
-
-
-    async def list_managers_with_prefs(self, client_id) -> dict:
-        conn = self.db.get_connection()
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT
-                    u.email,
-                    COALESCE(BOOL_OR(mf.can_transfer), false)       AS can_transfer,
-                    COALESCE(BOOL_OR(mf.can_archive),  false)       AS can_archive,
-                    COALESCE(BOOL_OR(mf.can_asset_add), false)      AS can_asset_add,
-                    COALESCE(BOOL_OR(mf.can_asset_approve), false)  AS can_asset_approve,
-                    COALESCE(
-                        ARRAY_AGG(NULLIF(TRIM(mf.facility_id), '') ORDER BY mf.facility_id)
-                        FILTER (WHERE NULLIF(TRIM(mf.facility_id), '') IS NOT NULL),
-                        ARRAY[]::text[]
-                    ) AS facilities
-                    FROM common.users u
-                    JOIN asset.user_roles ur ON ur.user_id = u.user_id
-                    JOIN asset.roles r       ON r.role_id = ur.role_id
-                    LEFT JOIN legacy.manager_facilities mf ON lower(mf.email) = lower(u.email)
-                    WHERE u.client_id = %s
-                    AND lower(r.role_name) = 'manager'
-                    GROUP BY u.email
-                    ORDER BY u.email
-                """, (client_id,))
-                rows = cur.fetchall()
-                return {
-                    "managers": [
-                        {
-                            "email": r[0],
-                            "can_transfer":      bool(r[1]),
-                            "can_archive":       bool(r[2]),
-                            "can_asset_add":     bool(r[3]),
-                            "can_asset_approve": bool(r[4]),
-                            "facilities":        list(r[5] or []),
-                        } for r in rows
-                    ]
-                }
-        finally:
-            self.db.put_connection(conn)

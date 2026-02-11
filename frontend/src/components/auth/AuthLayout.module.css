@@ -708,6 +708,111 @@
   pointer-events: none;
 }
 
+/* Secondary Button (LDAP, SSO, alternative actions) */
+.secondaryButton {
+  max-width: 400px;
+  width: 100%;
+  padding: 0 18px;
+  border: 2px solid #e5e5e5;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #374151;
+  background: #f9fafb;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-decoration: none;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.secondaryButton:hover {
+  border-color: #4ecdc4;
+  background: #fff;
+  color: #333;
+}
+
+.secondaryButton:focus {
+  outline: 2px solid #4ecdc4;
+  outline-offset: 2px;
+}
+
+/* SSO Provider Button (matches primary gradient, styled as <a> tag) */
+.ssoButton {
+  max-width: 400px;
+  width: 100%;
+  padding: 18px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  margin-bottom: 10px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  background:
+    radial-gradient(ellipse at 20% 50%, #22aff577 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, #62f79672 0%, transparent 50%),
+    radial-gradient(ellipse at 40% 80%, #2f3b523a 0%, transparent 50%),
+    linear-gradient(225deg, #22aff5 2.8%, #41d4c5 50%, #62f797 97.8%);
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  line-height: 1;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.ssoButton:hover {
+  transform: scale(1.01);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  color: #fff;
+  text-decoration: none;
+}
+
+.ssoButton:focus {
+  outline: 2px solid #333;
+  outline-offset: 2px;
+}
+
+.ssoIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Divider (OR separator between login options) */
+.divider {
+  display: flex;
+  align-items: center;
+  margin: 1.5rem 0;
+  gap: 1rem;
+  max-width: 400px;
+  width: 100%;
+}
+
+.dividerLine {
+  flex: 1;
+  height: 1px;
+  background: #e5e5e5;
+}
+
+.dividerText {
+  color: #6b7280;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
 /* OTP Input - centered with letter spacing */
 .otpInput {
   text-align: center;
@@ -1005,6 +1110,54 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* ============================
+   PENDING APPROVAL PAGE
+   ============================ */
+
+.pendingIcon {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 24px;
+  color: #fff;
+  animation: successPop 0.5s ease;
+}
+
+.pendingMessage {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.pendingMessageText {
+  color: #595959;
+  line-height: 1.6;
+  margin-bottom: 1rem;
+}
+
+.infoBox {
+  background: #f3f4f6;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.infoBoxIcon {
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.infoBoxText {
+  color: #374151;
+  font-size: 0.875rem;
 }
 
 .pageTransition {

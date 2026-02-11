@@ -20,6 +20,9 @@ import MFAEnroll from '@pages/auth/MFAEnroll';
 // Module pages
 import ModuleLanding from '@pages/modules/ModuleLanding';
 
+// Admin pages
+import AdminLayout from '@components/admin/AdminLayout';
+
 // Common components
 import { ProtectedRoute } from '@components/common/ProtectedRoute';
 
@@ -37,7 +40,7 @@ function App() {
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
-      
+
       {/* ================================================================
           AUTH FLOW ROUTES - Partial authentication (during MFA)
           ================================================================ */}
@@ -55,7 +58,19 @@ function App() {
           </ProtectedRoute>
         }
       />
-      
+
+      {/* ================================================================
+          ADMIN ROUTES - Admin role required
+          ================================================================ */}
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute requiredRole="admin">
+            <AdminLayout />
+          </ProtectedRoute>
+        }
+      />
+
       {/* ================================================================
           REDIRECTS
           ================================================================ */}

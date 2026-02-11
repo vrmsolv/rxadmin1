@@ -29,6 +29,7 @@ TEST_USER = {
     "role": "technician",
     "is_active": True,
     "mfa_enabled": False,
+    "password_changed_at": datetime.now(timezone.utc),  # Avoid password expiration in tests
 }
 
 TEST_ADMIN = {
@@ -38,6 +39,7 @@ TEST_ADMIN = {
     "role": "admin",
     "is_active": True,
     "mfa_enabled": True,
+    "password_changed_at": datetime.now(timezone.utc),  # Avoid password expiration in tests
 }
 
 TEST_DIRECTOR = {
@@ -47,6 +49,7 @@ TEST_DIRECTOR = {
     "role": "director",
     "is_active": True,
     "mfa_enabled": True,
+    "password_changed_at": datetime.now(timezone.utc),  # Avoid password expiration in tests
 }
 
 
@@ -103,7 +106,7 @@ def expired_token() -> str:
 # Mock Database
 # ---------------------------------------------------------------------------
 class MockCursor:
-    """Mock database cursor."""
+    """Mock database cursor that returns appropriate data based on queries."""
 
     def __init__(self):
         self.query = None
@@ -114,6 +117,50 @@ class MockCursor:
     def execute(self, query: str, params: tuple = None):
         self.query = query
         self.params = params
+
+        # Smart mocking: return appropriate data based on query
+        query_lower = query.lower()
+
+        if params and len(params) > 0:
+            email_param = str(params[0]).lower() if params[0] else ""
+
+            # Login query - get user info
+            if "from common.users" in query_lower and "email" in query_lower:
+                if email_param == TEST_USER["email"]:
+                    # Return: user_id, client_id, auth_method, mfa_enabled
+                    if "password_changed_at" in query_lower:
+                        self._fetchone_result = (
+                            TEST_USER["user_id"],
+                            TEST_USER["client_id"],
+                            TEST_USER.get("mfa_enabled", False),
+                            TEST_USER.get("password_changed_at"),
+                        )
+                    else:
+                        self._fetchone_result = (
+                            TEST_USER["user_id"],
+                            TEST_USER["client_id"],
+                            "local",  # auth_method
+                            TEST_USER.get("mfa_enabled", False),
+                        )
+                elif email_param == TEST_ADMIN["email"]:
+                    self._fetchone_result = (
+                        TEST_ADMIN["user_id"],
+                        TEST_ADMIN["client_id"],
+                        "local",
+                        TEST_ADMIN.get("mfa_enabled", True),
+                    )
+                else:
+                    self._fetchone_result = None
+
+            # Session queries
+            elif "from common.sessions" in query_lower:
+                # For session checks, return that session exists
+                self._fetchone_result = (1,)
+
+            # Lockout check query
+            elif "failed_attempts" in query_lower and "locked_until" in query_lower:
+                # Return: failed_attempts=0, locked_until=None (not locked)
+                self._fetchone_result = (0, None)
 
     def fetchone(self):
         return self._fetchone_result
@@ -286,7 +333,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from Backend.modules.common.routes.auth_api_fastapi import router as auth_router
 from Backend.modules.common.routes.mfa_api_fastapi import router as mfa_router
 from Backend.modules.licensing.routes.license_api_fastapi import router as licensing_router
-from Backend.modules.asset.routes.facility_api_fastapi import router as facility_router
 
 
 def create_test_app(mock_db, mock_user_service, mock_license_service) -> FastAPI:
@@ -311,7 +357,6 @@ def create_test_app(mock_db, mock_user_service, mock_license_service) -> FastAPI
     test_app.include_router(licensing_router, prefix="/api", tags=["Licensing"])
     test_app.include_router(auth_router, prefix="/api", tags=["Auth"])
     test_app.include_router(mfa_router)
-    test_app.include_router(facility_router)
 
     return test_app
 

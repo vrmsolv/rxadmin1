@@ -141,6 +141,29 @@
 }
 
 /* ============================================
+   NOTIFICATION BADGE
+   ============================================ */
+
+.notificationBadge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  background: #ef4444;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 700;
+  color: white;
+  z-index: 3;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.4);
+}
+
+/* ============================================
    CARD ICON
    ============================================ */
 

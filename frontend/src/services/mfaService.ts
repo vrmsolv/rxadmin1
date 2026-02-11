@@ -43,33 +43,28 @@ import { ApiClient } from './client';
 // Backend Response Types
 // ===========================
 
-/** Backend response for POST /mfa/verify */
-interface MfaVerifyApiResponse {
-  success: boolean;
+/** Backend data payload for POST /mfa/verify */
+interface MfaVerifyData {
+  redirect?: string;
   token?: string;
-  message?: string;
-  error?: string;
+  expires_at?: number; // Session expiry timestamp in milliseconds
 }
 
-/** Backend response for POST /mfa/send_code */
-interface EmailOtpApiResponse {
-  success: boolean;
-  message?: string;
-  error?: string;
-}
+/** Backend data payload for POST /mfa/send_code - no data payload, just success/message */
 
 /** Backend data payload for GET /mfa/enroll */
 interface MfaEnrollData {
-  secret: string;
+  already_enrolled: boolean;
+  secret?: string;
   otpauth_url: string;
+  qr_base64?: string;
 }
 
-/** Backend response for POST /mfa/enroll/verify */
-interface MfaEnrollVerifyApiResponse {
-  success: boolean;
+/** Backend data payload for POST /mfa/enroll/verify */
+interface MfaEnrollVerifyData {
+  redirect?: string;
   token?: string;
-  message?: string;
-  error?: string;
+  expires_at?: number; // Session expiry timestamp in milliseconds
 }
 
 // ===========================
@@ -92,12 +87,14 @@ export interface MfaVerifyRequest {
 
 /**
  * MFA verification result - Transformed response
- * 
+ *
  * Used after login when MFA is required
+ * Note: token field is deprecated - auth is now via HttpOnly cookie
  */
 export interface MfaVerifyResult {
   success: boolean;
-  token?: string;
+  token?: string; // Deprecated - kept for backward compatibility
+  expiresAt?: number; // Session expiry timestamp in milliseconds
   message?: string;
   error?: string;
 }
@@ -134,12 +131,14 @@ export interface MfaEnrollResult {
 
 /**
  * MFA enrollment verification result - Transformed response
- * 
+ *
  * Returned after verifying first code to complete enrollment
+ * Note: token field is deprecated - auth is now via HttpOnly cookie
  */
 export interface MfaEnrollVerifyResult {
   success: boolean;
-  token?: string;
+  token?: string; // Deprecated - kept for backward compatibility
+  expiresAt?: number; // Session expiry timestamp in milliseconds
   message?: string;
   error?: string;
 }
@@ -215,16 +214,17 @@ export const mfaService = {
    * }
    */
   async verifyMfa(code: string): Promise<MfaVerifyResult> {
-    const response = await ApiClient.post<MfaVerifyApiResponse>(
+    const response = await ApiClient.post<MfaVerifyData>(
       '/mfa/verify',
       { code: code.trim() },
-      false // Session-based auth, not token-based yet
+      false // Session-based auth via cookie
     );
 
     // Transform raw response into clean domain type
     return {
       success: response.success || false,
-      token: response.token,
+      token: response.data?.token, // Deprecated
+      expiresAt: response.data?.expires_at, // Session expiry timestamp
       message: response.message,
       error: response.error || response.message
     };
@@ -253,7 +253,7 @@ export const mfaService = {
    * }
    */
   async requestEmailOtp(): Promise<EmailOtpResult> {
-    const response = await ApiClient.post<EmailOtpApiResponse>(
+    const response = await ApiClient.post(
       '/mfa/send_code',
       {},
       true // Requires auth token
@@ -342,15 +342,16 @@ export const mfaService = {
    * }
    */
   async verifyMfaEnrollment(code: string): Promise<MfaEnrollVerifyResult> {
-    const response = await ApiClient.post<MfaEnrollVerifyApiResponse>(
+    const response = await ApiClient.post<MfaEnrollVerifyData>(
       '/mfa/enroll/verify',
       { code: code.trim() },
-      false // Session-based during enrollment
+      false // Session-based during enrollment via cookie
     );
 
     return {
       success: response.success || false,
-      token: response.token,
+      token: response.data?.token, // Deprecated
+      expiresAt: response.data?.expires_at, // Session expiry timestamp
       message: response.message,
       error: response.error
     };

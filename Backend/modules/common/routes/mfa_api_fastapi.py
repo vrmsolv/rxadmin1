@@ -5,13 +5,14 @@ from __future__ import annotations
 import os
 import base64
 import io
+import datetime as dt
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 import pyotp
 import qrcode
 
-from Backend.modules.common.config import COOKIE_SECURE, MFA_ISSUER
+from Backend.modules.common.config import COOKIE_SECURE, COOKIE_SAMESITE, COOKIE_DOMAIN, MFA_ISSUER, OTP_MIN_LENGTH, OTP_MAX_LENGTH, JWT_EXPIRY_HOURS
 from Backend.modules.common.auth.deps import get_user_service, get_db
 
 router = APIRouter()
@@ -52,12 +53,23 @@ def _qr_base64_png(data: str) -> str:
 class CodeIn(BaseModel):
     code: str
 
+    @field_validator('code')
+    @classmethod
+    def validate_otp_code(cls, v: str) -> str:
+        """Validate OTP code: 6-8 digits only."""
+        cleaned = ''.join(c for c in v if c.isdigit())
+        if len(cleaned) < OTP_MIN_LENGTH:
+            raise ValueError(f'Code must be at least {OTP_MIN_LENGTH} digits')
+        if len(cleaned) > OTP_MAX_LENGTH:
+            raise ValueError(f'Code must be {OTP_MAX_LENGTH} digits or less')
+        return cleaned  # Return cleaned digits only
+
 
 # -------------------------
 # Routes
 # -------------------------
 
-@router.get("/enroll", summary="Start MFA enrollment (returns secret + QR)")
+@router.get("/mfa/enroll", summary="Start MFA enrollment (returns secret + QR)")
 async def enroll(request: Request):
     """
     Requires cookie pending_user_email.
@@ -87,8 +99,10 @@ async def enroll(request: Request):
                 uri = _totp_uri(existing_secret, email, issuer=MFA_ISSUER)
                 return {
                     "success": True,
-                    "already_enrolled": True,
-                    "data": {"otpauth_url": uri}
+                    "data": {
+                        "already_enrolled": True,
+                        "otpauth_url": uri
+                    }
                 }
 
             # ensure secret exists
@@ -96,9 +110,9 @@ async def enroll(request: Request):
                 secret = _totp_new_secret()
                 cur.execute("""
                     UPDATE common.users
-                    SET mfa_totp_secret=%s
+                    SET mfa_totp_secret=%s, updated_by=%s
                     WHERE lower(email)=%s
-                """, (secret, email))
+                """, (secret, email, email))
                 conn.commit()
             else:
                 secret = existing_secret
@@ -110,8 +124,8 @@ async def enroll(request: Request):
 
     return {
         "success": True,
-        "already_enrolled": False,
         "data": {
+            "already_enrolled": False,
             "secret": secret,          # keep for DEV; remove if you don't want to expose
             "otpauth_url": uri,
             "qr_base64": b64,
@@ -119,7 +133,7 @@ async def enroll(request: Request):
     }
 
 
-@router.post("/enroll/verify", summary="Verify enrollment code and enable MFA")
+@router.post("/mfa/enroll/verify", summary="Verify enrollment code and enable MFA")
 async def enroll_verify(payload: CodeIn, request: Request, response: Response):
     """
     Requires cookie pending_user_email.
@@ -158,9 +172,9 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
 
             cur.execute("""
                 UPDATE common.users
-                SET mfa_enabled=true
+                SET mfa_enabled=true, updated_by=%s
                 WHERE lower(email)=%s
-            """, (email,))
+            """, (email, email))
             conn.commit()
     finally:
         db.put_connection(conn)
@@ -171,30 +185,41 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
 
     token = session_res["token"]
 
-    response.delete_cookie("pending_user_email", path="/")
-    response.set_cookie("token", token, httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/")
+    # Calculate session expiry for frontend tracking
+    expires_at = int((dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=JWT_EXPIRY_HOURS)).timestamp() * 1000)
+
+    response.delete_cookie("pending_user_email", path="/", domain=COOKIE_DOMAIN)
+    response.set_cookie("token", token, httponly=True, samesite=COOKIE_SAMESITE, secure=COOKIE_SECURE, domain=COOKIE_DOMAIN, path="/")
     response.headers["Cache-Control"] = "no-store"
 
-    return {"success": True, "redirect": "/modules", "token": token}
+    return {
+        "success": True,
+        "data": {
+            "redirect": "/modules",
+            "token": token,
+            "expires_at": expires_at
+        }
+    }
 
 
-@router.post("/send_code", summary="Send Email OTP code")
+@router.post("/mfa/send_code", summary="Send Email OTP code")
 async def send_code(request: Request):
     """
     Requires cookie pending_user_email.
-    Sends 10-min OTP via common.email_otp using user_service.create_email_otp()
+    Sends 5-min OTP via common.email_otp using user_service.create_email_otp()
+    (matches MFA pending session duration)
     """
     user_service = get_user_service(request)
     email = _pending_email(request)
 
-    res = await user_service.create_email_otp(email, ttl_seconds=600)
+    res = await user_service.create_email_otp(email, ttl_seconds=300)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res)
 
     return {"success": True, "message": "A verification code was sent to your email."}
 
 
-@router.post("/verify", summary="Verify MFA code (Email OTP OR TOTP) and login")
+@router.post("/mfa/verify", summary="Verify MFA code (Email OTP OR TOTP) and login")
 async def verify(payload: CodeIn, request: Request, response: Response):
     """
     Requires cookie pending_user_email.
@@ -265,8 +290,18 @@ async def verify(payload: CodeIn, request: Request, response: Response):
 
     token = session_res["token"]
 
-    response.delete_cookie("pending_user_email", path="/")
-    response.set_cookie("token", token, httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/")
+    # Calculate session expiry for frontend tracking
+    expires_at = int((dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=JWT_EXPIRY_HOURS)).timestamp() * 1000)
+
+    response.delete_cookie("pending_user_email", path="/", domain=COOKIE_DOMAIN)
+    response.set_cookie("token", token, httponly=True, samesite=COOKIE_SAMESITE, secure=COOKIE_SECURE, domain=COOKIE_DOMAIN, path="/")
     response.headers["Cache-Control"] = "no-store"
 
-    return {"success": True, "redirect": "/modules", "token": token}
+    return {
+        "success": True,
+        "data": {
+            "redirect": "/modules",
+            "token": token,
+            "expires_at": expires_at
+        }
+    }

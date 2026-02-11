@@ -1,121 +1,211 @@
 /**
  * useModules Hook
- * 
- * Custom hook for managing module data fetching and state.
- * Handles loading, error states, and provides memoized module data.
- * 
- * Features:
- * - Automatic data fetching on mount
- * - Loading and error state management
- * - Memoized return values to prevent unnecessary re-renders
- * - Cleanup on unmount
- * - Module names extraction for animations
- * 
+ *
+ * Custom hook for managing module data with license information.
+ * Merges API module data with static FE metadata (routes, requiredRole).
+ *
+ * ============================================================================
+ * DATA SOURCES
+ * ============================================================================
+ * | Source    | Data                                    |
+ * |-----------|-----------------------------------------|
+ * | API       | module_name, display_name, icon, color, |
+ * |           | display_order, is_active, license       |
+ * | Frontend  | route, requiredRole                     |
+ *
+ * ============================================================================
+ * USAGE
+ * ============================================================================
+ * ```tsx
+ * function ModuleLanding() {
+ *   const { modules, isLoading, error, refetch } = useModules();
+ *
+ *   if (isLoading) return <LoadingSpinner />;
+ *   if (error) return <ErrorMessage message={error} onRetry={refetch} />;
+ *
+ *   return <ModuleGrid modules={modules} />;
+ * }
+ * ```
+ *
  * @module hooks/useModules
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { moduleService } from '../services/moduleService';
-import type { Module } from '../types/module.types';
+import { useCallback, useMemo } from 'react';
+import { useLicense } from '../contexts/LicenseContext';
+import type { Module, ApiModuleResponse } from '../types/module.types';
+
+// ============================================================================
+// STATIC FE METADATA
+// ============================================================================
+
+/**
+ * Frontend-only metadata that isn't in the database.
+ * Keyed by module_name (lowercase).
+ */
+const FE_MODULE_METADATA: Record<string, { route: string; requiredRole?: 'admin' | 'director' }> = {
+  rxasset: {
+    route: '/rxasset/dashboard',
+  },
+  rxadmin: {
+    route: '/admin/clientmanagement',
+    requiredRole: 'admin',
+  },
+  rxcatalog: {
+    route: '/rxcatalog/dashboard',
+  },
+  rxplan: {
+    route: '/rxplan/dashboard',
+  },
+  rxsimulate: {
+    route: '/rxsimulate/dashboard',
+  },
+  rxorder: {
+    route: '/rxorder/dashboard',
+  },
+  rxdetect: {
+    route: '/rxdetect/dashboard',
+  },
+  rxuse: {
+    route: '/rxuse/dashboard',
+  },
+  rxintegrate: {
+    route: '/rxintegrate/dashboard',
+  },
+};
+
+// ============================================================================
+// TYPES
+// ============================================================================
 
 /**
  * Return type for useModules hook
  */
 interface UseModulesReturn {
-  /** Array of available modules */
+  /** Array of available modules (merged API + FE data) */
   modules: Module[];
-  
+
   /** Loading state */
   isLoading: boolean;
-  
+
   /** Error message if any */
   error: string | null;
-  
+
   /** Refetch modules */
-  refetch: () => Promise<void>;
-  
+  refetch: (facilityId?: number) => Promise<void>;
+
   /** Module names for animations */
   moduleNames: string[];
-  
+
   /** Get a module by ID */
   getModuleById: (id: string) => Module | undefined;
-  
-  /** Get active modules only */
+
+  /** Get active modules only (is_active && licensed) */
   activeModules: Module[];
-  
+
   /** Get inactive modules only */
   inactiveModules: Module[];
+
+  /** Current facility ID */
+  facilityId: number | null;
+
+  /** Set facility ID (triggers refetch) */
+  setFacilityId: (facilityId: number | null) => void;
+}
+
+// ============================================================================
+// HELPER FUNCTIONS
+// ============================================================================
+
+/**
+ * Map icon key from API to frontend icon type
+ */
+function mapIconKey(apiIcon: string): Module['icon'] {
+  const iconMap: Record<string, Module['icon']> = {
+    Building2: 'asset',
+    Package: 'catalog',
+    Shield: 'admin',
+    Calendar: 'plan',
+    Activity: 'simulate',
+    ShoppingCart: 'order',
+    AlertTriangle: 'detect',
+    BarChart: 'use',
+    Link: 'integrate',
+    // Direct mappings (if API uses same names)
+    asset: 'asset',
+    catalog: 'catalog',
+    admin: 'admin',
+    plan: 'plan',
+    simulate: 'simulate',
+    order: 'order',
+    detect: 'detect',
+    use: 'use',
+    integrate: 'integrate',
+  };
+  return iconMap[apiIcon] || 'catalog';
 }
 
 /**
+ * Merge API module data with FE metadata
+ */
+function mergeModuleData(apiModule: ApiModuleResponse): Module {
+  const feData = FE_MODULE_METADATA[apiModule.module_name.toLowerCase()] || {
+    route: `/${apiModule.module_name}/dashboard`,
+  };
+
+  return {
+    id: apiModule.module_name,
+    name: apiModule.display_name,
+    description: apiModule.description,
+    route: feData.route,
+    icon: mapIconKey(apiModule.icon),
+    color: apiModule.color.startsWith('#') ? apiModule.color : `#${apiModule.color}`,
+    displayOrder: apiModule.display_order,
+    requiredRole: feData.requiredRole,
+    is_active: apiModule.is_active,
+    license: apiModule.license,
+  };
+}
+
+// ============================================================================
+// HOOK
+// ============================================================================
+
+/**
  * useModules Hook
- * 
- * Fetches and manages module data with proper state management.
- * 
+ *
+ * Fetches modules from API via LicenseContext and merges with FE metadata.
+ *
  * @returns {UseModulesReturn} Module data and state
- * 
- * @example
- * ```tsx
- * function ModuleLanding() {
- *   const { modules, isLoading, error, refetch, activeModules } = useModules();
- *   
- *   if (isLoading) return <LoadingSpinner />;
- *   if (error) return <ErrorMessage message={error} onRetry={refetch} />;
- *   
- *   return <ModuleGrid modules={modules} />;
- * }
- * ```
  */
 export const useModules = (): UseModulesReturn => {
-  const [modules, setModules] = useState<Module[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    modules: apiModules,
+    loading,
+    error,
+    refreshLicenses,
+    facilityId,
+    setFacilityId,
+  } = useLicense();
 
   /**
-   * Fetch modules from service
-   * Memoized to prevent recreation on every render
+   * Merged modules (API + FE metadata)
    */
-  const fetchModules = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      
-      const data = await moduleService.getModulesWithFallback();
-      
-      // Sort by displayOrder
-      const sortedData = [...data].sort((a, b) => 
-        (a.displayOrder || 0) - (b.displayOrder || 0)
-      );
-      
-      setModules(sortedData);
-    } catch (err) {
-      const errorMessage = err instanceof Error
-        ? err.message
-        : 'Failed to load modules';
-      setError(errorMessage);
-    } finally {
-      setIsLoading(false);
+  const modules = useMemo(() => {
+    if (!apiModules || apiModules.length === 0) {
+      return [];
     }
-  }, []);
+
+    return apiModules
+      .map(mergeModuleData)
+      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+  }, [apiModules]);
 
   /**
-   * Initial fetch on mount
+   * Refetch modules
    */
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadModules = async () => {
-      if (isMounted) {
-        await fetchModules();
-      }
-    };
-
-    loadModules();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [fetchModules]);
+  const refetch = useCallback(async (newFacilityId?: number) => {
+    await refreshLicenses(newFacilityId);
+  }, [refreshLicenses]);
 
   /**
    * Extract module names for text flip animation
@@ -136,10 +226,14 @@ export const useModules = (): UseModulesReturn => {
   );
 
   /**
-   * Get only active modules
+   * Get only active modules (is_active && has valid license)
    */
   const activeModules = useMemo(
-    () => modules.filter((m) => m.status === 'active'),
+    () => modules.filter((m) => {
+      if (!m.is_active) return false;
+      if (!m.license) return false;
+      return m.license.license_status === 'active';
+    }),
     [modules]
   );
 
@@ -147,7 +241,11 @@ export const useModules = (): UseModulesReturn => {
    * Get only inactive modules
    */
   const inactiveModules = useMemo(
-    () => modules.filter((m) => m.status !== 'active'),
+    () => modules.filter((m) => {
+      if (!m.is_active) return true;
+      if (!m.license) return true;
+      return m.license.license_status !== 'active';
+    }),
     [modules]
   );
 
@@ -155,14 +253,16 @@ export const useModules = (): UseModulesReturn => {
   return useMemo(
     () => ({
       modules,
-      isLoading,
+      isLoading: loading,
       error,
-      refetch: fetchModules,
+      refetch,
       moduleNames,
       getModuleById,
       activeModules,
       inactiveModules,
+      facilityId,
+      setFacilityId,
     }),
-    [modules, isLoading, error, fetchModules, moduleNames, getModuleById, activeModules, inactiveModules]
+    [modules, loading, error, refetch, moduleNames, getModuleById, activeModules, inactiveModules, facilityId, setFacilityId]
   );
 };

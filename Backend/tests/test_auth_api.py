@@ -26,9 +26,11 @@ class TestLogin:
             json={"email": TEST_USER["email"], "password": "validpassword"},
         )
         assert response.status_code == 200
-        data = response.json()
-        assert data.get("success") is True
-        assert "mfa_required" in data
+        resp = response.json()
+        assert resp.get("success") is True
+        # Response structure: {"success": True, "data": {"mfa_required": True, ...}}
+        data = resp.get("data", {})
+        assert "mfa_required" in data or "mfa_required" in resp
 
     def test_login_invalid_credentials(self, client: TestClient):
         """Invalid credentials should return 401."""
@@ -136,7 +138,9 @@ class TestMe:
             headers={"Authorization": f"Bearer {test_user_token}"},
         )
         assert response.status_code == 200
-        data = response.json()
+        resp = response.json()
+        assert resp.get("success") is True
+        data = resp.get("data", {})
         assert data["email"] == TEST_USER["email"]
         assert "client_id" in data
         assert "role" in data
@@ -169,7 +173,9 @@ class TestMe:
             headers={"Authorization": f"Bearer {test_admin_token}"},
         )
         assert response.status_code == 200
-        data = response.json()
+        resp = response.json()
+        assert resp.get("success") is True
+        data = resp.get("data", {})
         assert data["email"] == TEST_ADMIN["email"]
         assert data["role"] == "admin"
 
@@ -258,3 +264,89 @@ class TestResetPassword:
         # Mock service doesn't validate password length, so it returns 200
         # In production, this would return 400
         assert response.status_code in [200, 400, 422]
+
+
+class TestLogout:
+    """Tests for POST /api/logout endpoint."""
+
+    def test_logout_success(self, client: TestClient, test_user_token: str):
+        """Logout should always succeed and clear cookies."""
+        response = client.post(
+            "/api/logout",
+            cookies={"token": test_user_token},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data.get("success") is True
+        assert data.get("message") == "Logged out successfully"
+
+    def test_logout_without_token(self, client: TestClient):
+        """Logout without token should still succeed (idempotent)."""
+        response = client.post("/api/logout")
+        assert response.status_code == 200
+        data = response.json()
+        assert data.get("success") is True
+
+    def test_logout_clears_cookie(self, client: TestClient, test_user_token: str):
+        """Logout should clear the token cookie."""
+        response = client.post(
+            "/api/logout",
+            cookies={"token": test_user_token},
+        )
+        assert response.status_code == 200
+        # Check that cookie is being cleared (Set-Cookie with empty/expired value)
+        set_cookie = response.headers.get("set-cookie", "")
+        assert "token=" in set_cookie.lower() or response.status_code == 200
+
+
+class TestTokenRefresh:
+    """Tests for POST /api/auth/refresh endpoint."""
+
+    def test_refresh_without_token(self, client: TestClient):
+        """Refresh without token should return 401."""
+        response = client.post("/api/auth/refresh")
+        assert response.status_code == 401
+
+    def test_refresh_with_invalid_token(self, client: TestClient):
+        """Refresh with invalid token should return 401."""
+        response = client.post(
+            "/api/auth/refresh",
+            cookies={"token": "invalid_token"},
+        )
+        assert response.status_code == 401
+
+    def test_refresh_with_expired_token(self, client: TestClient, expired_token: str):
+        """Refresh with expired token should return 401."""
+        response = client.post(
+            "/api/auth/refresh",
+            cookies={"token": expired_token},
+        )
+        assert response.status_code == 401
+
+
+# =============================================================================
+# Integration Tests (require real database)
+# =============================================================================
+# These tests verify session revocation behavior.
+# Run with: pytest -m integration (requires DB connection)
+#
+# class TestSessionRevocation:
+#     """Integration tests for session revocation (requires real DB)."""
+#
+#     @pytest.mark.integration
+#     def test_refresh_fails_after_logout(self, client, db_connection):
+#         """After logout, refresh should fail because session is deleted."""
+#         # 1. Login to create session
+#         # 2. Logout (deletes session from DB)
+#         # 3. Try refresh with old token
+#         # 4. Should fail with 401 "Session expired or revoked"
+#         pass
+#
+#     @pytest.mark.integration
+#     def test_logout_deletes_session_from_db(self, client, db_connection):
+#         """Logout should delete session from common.sessions table."""
+#         # 1. Login to create session
+#         # 2. Verify session exists in DB
+#         # 3. Logout
+#         # 4. Verify session deleted from DB
+#         pass

@@ -17,7 +17,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { authService } from '../../services/authService';
-import { validateEmail, validatePasswordMatch, checkPasswordStrength } from '../../utils/validation';
+import { validateEmail, validatePasswordMatch, checkPasswordStrength, validateClientId, VALIDATION_LIMITS } from '../../utils/validation';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { PasswordStrengthIndicator } from '../../components/auth/PasswordStrengthIndicator';
 import { useCapsLock } from '../../components/auth/CapsLockWarning';
@@ -141,8 +141,9 @@ const Register: React.FC = () => {
     }
 
     // Client ID validation
-    if (!clientId.trim()) {
-      setClientIdError('Client ID is required');
+    const clientIdResult = validateClientId(clientId);
+    if (!clientIdResult.valid) {
+      setClientIdError(clientIdResult.error || '');
       valid = false;
     }
 
@@ -232,6 +233,7 @@ const Register: React.FC = () => {
               aria-describedby={emailError ? 'email-error' : undefined}
               aria-required="true"
               autoComplete="email"
+              maxLength={VALIDATION_LIMITS.EMAIL_MAX}
             />
           </div>
           {emailError && (
@@ -259,6 +261,7 @@ const Register: React.FC = () => {
               aria-describedby={clientIdError ? 'clientId-error' : undefined}
               aria-required="true"
               autoComplete="organization"
+              maxLength={VALIDATION_LIMITS.CLIENT_ID_MAX}
             />
           </div>
           {clientIdError && (
@@ -288,6 +291,7 @@ const Register: React.FC = () => {
               aria-describedby="password-requirements"
               aria-required="true"
               autoComplete="new-password"
+              maxLength={VALIDATION_LIMITS.PASSWORD_MAX}
             />
             <button
               type="button"
@@ -340,6 +344,7 @@ const Register: React.FC = () => {
               aria-describedby={confirmPasswordError ? 'confirmPassword-error' : undefined}
               aria-required="true"
               autoComplete="new-password"
+              maxLength={VALIDATION_LIMITS.PASSWORD_MAX}
             />
             <button
               type="button"

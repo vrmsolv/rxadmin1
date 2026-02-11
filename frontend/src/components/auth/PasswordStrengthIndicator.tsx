@@ -8,47 +8,45 @@
  */
 
 import React from 'react';
-import { checkPasswordStrength } from '../../utils/validation';
+import { checkPasswordStrength, VALIDATION_LIMITS } from '../../utils/validation';
 import styles from './AuthLayout.module.css';
 
 interface PasswordStrengthIndicatorProps {
   password: string;
-  minLength?: number;
 }
 
 /**
  * PasswordStrengthIndicator - Visual password strength feedback
- * 
+ *
  * @example
  * <PasswordStrengthIndicator password={password} />
  */
 export const PasswordStrengthIndicator: React.FC<PasswordStrengthIndicatorProps> = ({
   password,
-  minLength = 8,
 }) => {
   if (!password) return null;
 
-  const strength = checkPasswordStrength(password, minLength);
+  const strength = checkPasswordStrength(password);
   const { requirements } = strength;
 
-  // Calculate strength level
+  // Calculate strength level (5 requirements now including maxLength)
   const metCount = Object.values(requirements).filter(Boolean).length;
-  const strengthLevel = 
-    metCount === 4 ? 'strong' :
-    metCount === 3 ? 'good' :
-    metCount === 2 ? 'fair' : 'weak';
+  const strengthLevel =
+    metCount >= 5 ? 'strong' :
+    metCount === 4 ? 'good' :
+    metCount === 3 ? 'fair' : 'weak';
 
   return (
     <div className={styles.strengthIndicator} aria-live="polite">
       {/* Visual strength bar */}
-      <div className={styles.strengthBar} role="progressbar" aria-valuenow={metCount} aria-valuemin={0} aria-valuemax={4}>
+      <div className={styles.strengthBar} role="progressbar" aria-valuenow={metCount} aria-valuemin={0} aria-valuemax={5}>
         <div className={`${styles.strengthFill} ${styles[strengthLevel]}`} />
       </div>
 
       {/* Requirements checklist */}
       <ul className={styles.requirementList} aria-label="Password requirements">
         <li className={requirements.minLength ? styles.valid : ''}>
-          At least {minLength} characters
+          At least {VALIDATION_LIMITS.PASSWORD_MIN} characters
         </li>
         <li className={requirements.hasUppercase ? styles.valid : ''}>
           One uppercase letter

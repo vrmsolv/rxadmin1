@@ -38,25 +38,19 @@ export default defineConfig({
   },
   
   server: {
-    port: 3000,
+    port: 5173,
     open: true,
     cors: true,
     proxy: {
-      // Proxy API requests to backend
-      '/api': {
-        target: 'http://localhost:4000',
+      // Proxy API requests to FastAPI backend
+      '/core-api/v1': {
+        target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
-      },      
-      // Proxy API requests to backend
-      // '/api_v1': {
-      //   target: 'http://localhost:8000',
-      //   changeOrigin: true,
-      //   secure: false,
-      // },
+      },
       // Proxy static files to backend
       '/static': {
-        target: 'http://localhost:4000',
+        target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
       },
@@ -64,7 +58,7 @@ export default defineConfig({
   },
   
   preview: {
-    port: 3000,
+    port: 5173,
   },
   
   build: {

@@ -138,8 +138,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   if (requiredRole) {
     const userRole = user?.role?.toLowerCase() || '';
 
-    // Check admin access - requires role === 'admin'
-    if (requiredRole === 'admin' && userRole !== 'admin') {
+    // Check admin access - requires role === 'admin' or 'superadmin'
+    if (requiredRole === 'admin' && userRole !== 'admin' && userRole !== 'superadmin') {
       return (
         <AccessDenied 
           type="role"

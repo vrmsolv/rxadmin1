@@ -10,8 +10,15 @@
  * - This is the ONLY file that directly calls fetch()
  * - All other services (auth, MFA, archive) use this client
  * - Handles 401 errors globally via event system
- * - Automatically adds auth headers when needed
- * - All requests go through /api base URL from .env
+ * - All requests go through /core-api/v1 base URL from .env
+ *
+ * AUTHENTICATION:
+ * ---------------
+ * Auth is handled via HttpOnly cookies (not Authorization headers).
+ * - Backend sets "token" cookie on login/MFA completion
+ * - Browser automatically sends cookie with credentials: 'include'
+ * - Frontend cannot read the token (XSS protection)
+ * - The includeAuth parameter is deprecated but kept for API compatibility
  *
  * FEATURES:
  * ---------
@@ -24,7 +31,7 @@
  * ARCHITECTURE:
  * -------------
  * ApiClient (static class)
- *   ├── getHeaders()         → Builds headers with JWT token
+ *   ├── getHeaders()         → Builds headers (Content-Type, Accept)
  *   ├── handleUnauthorized() → Emits event for AuthContext
  *   ├── getErrorMessage()    → Returns user-friendly error messages
  *   ├── isRetryable()        → Checks if request should be retried
@@ -45,6 +52,8 @@
  * - post(endpoint, body, includeAuth, options)
  * - put(endpoint, body, includeAuth, options)
  *
+ * Note: includeAuth parameter is deprecated but kept for API compatibility.
+ *
  * Benefits: Consistent error handling, automatic auth, cleaner code
  */
 
@@ -52,7 +61,7 @@
 // Configuration
 // ===========================
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/core-api/v1';
 
 // ===========================
 // Constants
@@ -78,37 +87,27 @@ const RETRYABLE_STATUS_CODES = [500, 502, 503, 504];
 // ===========================
 
 /**
- * Standardized API response format
- * All endpoints should return this structure
+ * Standard API response format
+ *
+ * Pattern: Metadata at top level, payload in `data`
+ * - success, error, message: Always at top level (metadata)
+ * - data: Contains the actual response payload (typed via generic T)
  *
  * @template T - Type of data payload
  *
  * @example
  * // Success response
- * { success: true, data: { user: {...} } }
+ * { success: true, data: { user: {...}, token: "..." } }
  *
  * @example
  * // Error response
  * { success: false, error: "Invalid credentials" }
- *
- * @example
- * // MFA required response
- * { success: false, mfa_required: true, next: "/mfa/verify" }
  */
 export interface ApiResponse<T = unknown> {
   success: boolean;
-  data?: T;
   message?: string;
   error?: string;
-  token?: string;
-  mfa_required?: boolean;
-  next?: string;
-  found?: boolean;
-  emailFound?: boolean;
-  // Additional fields that backend may return
-  modules?: Record<string, boolean>;
-  licensed?: boolean;
-  module?: string;
+  data?: T;
 }
 
 /**
@@ -117,7 +116,7 @@ export interface ApiResponse<T = unknown> {
 export interface User {
   email: string;
   client_id: string;
-  role: 'admin' | 'director' | 'manager' | 'technician';
+  role: string; // Role from database - not hardcoded
   facility_id?: string;
   manager_facilities?: string[];
   assigned_technician?: string;
@@ -198,16 +197,19 @@ export class ApiClient {
   private static isHandling401 = false;
 
   /**
-   * Build request headers with optional JWT authentication
+   * Build request headers
    *
-   * @param includeAuth - Whether to include Authorization header
+   * @param _includeAuth - DEPRECATED: Auth is now handled via HttpOnly cookies
    * @param isFormData - Whether request body is FormData (skip Content-Type)
    * @returns Headers object for fetch request
    *
-   * TEAM NOTE: Token is stored in localStorage by AuthContext after login
+   * TEAM NOTE: Authentication is now handled via HttpOnly cookies.
+   * The browser automatically sends the "token" cookie with each request
+   * when credentials: 'include' is set (see fetchOptions in request method).
+   *
    * NOTE: For FormData, browser automatically sets Content-Type with boundary
    */
-  private static getHeaders(includeAuth: boolean, isFormData: boolean): HeadersInit {
+  private static getHeaders(_includeAuth: boolean, isFormData: boolean): HeadersInit {
     const headers: HeadersInit = {
       Accept: 'application/json',
     };
@@ -217,12 +219,8 @@ export class ApiClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    if (includeAuth) {
-      const token = localStorage.getItem('token');
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-    }
+    // Auth is now handled via HttpOnly cookies - no Authorization header needed
+    // The cookie is automatically sent with credentials: 'include'
 
     return headers;
   }
@@ -401,13 +399,13 @@ export class ApiClient {
    * -----------------
    * 1. Detect 401 and trigger global logout
    * 2. Parse JSON response body
-   * 3. Convert all responses to ApiResponse<T> format
+   * 3. Return ApiResponse<T> with payload in `data` field
    * 4. Extract error messages from various formats
    *
    * @param response - Raw fetch Response object
-   * @returns Normalized ApiResponse
+   * @returns ApiResponse<T> with metadata at top level, payload in data
    */
-  private static async handleResponse<T>(response: Response): Promise<ApiResponse<T>> {
+  private static async handleResponse<T = unknown>(response: Response): Promise<ApiResponse<T>> {
     const status = response.status;
 
     try {
@@ -421,22 +419,30 @@ export class ApiClient {
       }
 
       // Parse response body (handles empty responses gracefully)
-      const data = await response.json().catch(() => ({}));
+      const body = await response.json().catch(() => ({}));
 
       // Handle non-OK responses (4xx, 5xx)
+      // FastAPI's HTTPException wraps errors in { detail: { ... } }
       if (!response.ok) {
-        const errorMsg = this.getErrorMessage(status, data?.error || data?.message);
+        const detail = body?.detail;
+        const errorSource = typeof detail === 'object' ? detail : body;
+        const errorMsg = this.getErrorMessage(
+          status,
+          errorSource?.error || errorSource?.message || (typeof detail === 'string' ? detail : undefined),
+        );
         return {
           success: false,
           error: errorMsg,
-          ...data, // Preserve other fields (mfa_required, next, etc.)
+          message: errorSource?.message,
+          data: body?.data as T,
         };
       }
 
-      // Success response
+      // Success response - backend should return { success, data: {...} }
       return {
-        success: true,
-        ...data,
+        success: body.success ?? true,
+        message: body.message,
+        data: body.data as T,
       };
     } catch (error) {
       return {
@@ -456,11 +462,11 @@ export class ApiClient {
    * @param options - Request options (timeout, signal, noRetry, headers)
    * @param method - HTTP method
    * @param body - Request body (object for JSON, FormData for uploads)
-   * @returns Normalized ApiResponse
+   * @returns ApiResponse<T> with metadata at top level, payload in data
    *
    * TEAM NOTE: You typically won't call this directly - use get/post/put/delete instead
    */
-  private static async request<T>(
+  private static async request<T = unknown>(
     endpoint: string,
     includeAuth: boolean,
     options: RequestOptions,
@@ -591,7 +597,7 @@ export class ApiClient {
    * const response = await ApiClient.get('/data', true, { signal: controller.signal });
    * controller.abort(); // Cancel if needed
    */
-  static async get<T>(
+  static async get<T = unknown>(
     endpoint: string,
     includeAuth = true,
     options: RequestOptions = {}
@@ -617,7 +623,7 @@ export class ApiClient {
    * formData.append('file', file);
    * const response = await ApiClient.post('/upload', formData);
    */
-  static async post<T>(
+  static async post<T = unknown>(
     endpoint: string,
     body?: unknown | FormData,
     includeAuth = true,
@@ -637,13 +643,33 @@ export class ApiClient {
    * @example
    * const response = await ApiClient.put('/users/123', { role: 'admin' });
    */
-  static async put<T>(
+  static async put<T = unknown>(
     endpoint: string,
     body?: unknown | FormData,
     includeAuth = true,
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {
     return this.request<T>(endpoint, includeAuth, options, 'PUT', body);
+  }
+
+  /**
+   * PATCH request
+   *
+   * @param endpoint - API endpoint
+   * @param body - Request body (will be JSON stringified unless FormData)
+   * @param includeAuth - Include authorization header (default: true)
+   * @param options - Additional request options (timeout, signal, etc.)
+   *
+   * @example
+   * const response = await ApiClient.patch('/users/123', { status: 'active' });
+   */
+  static async patch<T = unknown>(
+    endpoint: string,
+    body?: unknown | FormData,
+    includeAuth = true,
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    return this.request<T>(endpoint, includeAuth, options, 'PATCH', body);
   }
 
   /**
@@ -656,7 +682,7 @@ export class ApiClient {
    * @example
    * const response = await ApiClient.delete('/sessions/current');
    */
-  static async delete<T>(
+  static async delete<T = unknown>(
     endpoint: string,
     includeAuth = true,
     options: RequestOptions = {}

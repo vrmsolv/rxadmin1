@@ -3,14 +3,6 @@
   "version": "1.5.0",
   "description": "MassRx Core - Authentication, Module Landing & Shared Components",
   "type": "module",
-  "private": false,
-  "exports": {
-    "./contexts/*": "./src/contexts/*",
-    "./components/*": "./src/components/*",
-    "./pages/*": "./src/pages/*",
-    "./services/*": "./src/services/*",
-    "./utils/*": "./src/utils/*"
-  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

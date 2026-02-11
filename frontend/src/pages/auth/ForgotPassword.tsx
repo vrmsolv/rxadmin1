@@ -19,7 +19,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '../../services/authService';
-import { validateEmail } from '../../utils/validation';
+import { validateEmail, VALIDATION_LIMITS } from '../../utils/validation';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { useToast, ToastContainer } from '../../components/common/Toast';
 import styles from '../../components/auth/AuthLayout.module.css';
@@ -110,8 +110,13 @@ const ForgotPassword: React.FC = () => {
         // Handle specific error cases
         if (result.emailFound === false) {
           setEmailError('No account found with this email address');
+        } else if (result.retryAfterSeconds !== undefined) {
+          // Rate limited - show precise wait time
+          const minutes = Math.ceil(result.retryAfterSeconds / 60);
+          showError(`Too many requests. Please try again in ${minutes} minute${minutes !== 1 ? 's' : ''}.`);
         } else if (result.error?.toLowerCase().includes('too many')) {
-          showError('Too many requests. Please try again in a few minutes.');
+          // Fallback for rate limit without retry time
+          showError(result.error);
         } else {
           showError(result.error || 'Unable to send reset link. Please try again.');
         }
@@ -203,6 +208,7 @@ const ForgotPassword: React.FC = () => {
               aria-describedby={emailError ? 'email-error' : 'email-hint'}
               aria-required="true"
               autoComplete="email"
+              maxLength={VALIDATION_LIMITS.EMAIL_MAX}
             />
           </div>
           {/* Error message - absolute positioned */}

@@ -90,6 +90,8 @@ const ModuleGridComponent: React.FC<ModuleGridProps> = ({
   showStats = true,
   checkLicense,
   checkRoleAccess,
+  getBadgeCount,
+  getModuleState,
 }) => {
   if (isLoading) {
     return <LoadingSkeleton />;
@@ -108,11 +110,17 @@ const ModuleGridComponent: React.FC<ModuleGridProps> = ({
       {modules.map((module) => {
         // Check license (controls visual state)
         const isLicensed = checkLicense ? checkLicense(module.name) : true;
-        
+
         // Check role access (only if module has requiredRole)
-        const hasRoleAccess = module.requiredRole && checkRoleAccess 
-          ? checkRoleAccess(module.requiredRole) 
+        const hasRoleAccess = module.requiredRole && checkRoleAccess
+          ? checkRoleAccess(module.requiredRole)
           : true;
+
+        // Get badge count for this module (e.g., pending users for RxAdmin)
+        const badgeCount = getBadgeCount ? getBadgeCount(module.name) : 0;
+
+        // Get detailed module state (maintenance, expired, etc.)
+        const moduleState = getModuleState ? getModuleState(module.name) : undefined;
 
         return (
           <ModuleCard
@@ -123,6 +131,8 @@ const ModuleGridComponent: React.FC<ModuleGridProps> = ({
             showStats={showStats}
             isLicensed={isLicensed}
             hasRoleAccess={hasRoleAccess}
+            badgeCount={badgeCount}
+            moduleState={moduleState}
           />
         );
       })}

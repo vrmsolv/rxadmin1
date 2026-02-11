@@ -19,7 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { mfaService } from '../../services/mfaService';
 import { useAuth } from '../../contexts/AuthContext';
-import { validateOtp } from '../../utils/validation';
+import { validateOtp, VALIDATION_LIMITS } from '../../utils/validation';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { MfaEnrollSkeleton } from '../../components/common/LoadingSkeleton';
 import { useToast, ToastContainer } from '../../components/common/Toast';
@@ -49,7 +49,7 @@ const MfaEnroll: React.FC = () => {
 
   // Hooks
   const navigate = useNavigate();
-  const { setToken, logout } = useAuth();
+  const { setAuthenticated, logout } = useAuth();
   const { toasts, showSuccess, showError, showWarning, removeToast } = useToast();
 
   // Fetch enrollment data on mount
@@ -114,7 +114,7 @@ const MfaEnroll: React.FC = () => {
    * Handle OTP input change
    */
   const handleOtpChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const onlyNums = e.target.value.replace(/\D/g, '').slice(0, 6);
+    const onlyNums = e.target.value.replace(/\D/g, '').slice(0, VALIDATION_LIMITS.OTP_MAX);
     setOtp(onlyNums);
     if (otpError) setOtpError('');
   };
@@ -160,9 +160,9 @@ const MfaEnroll: React.FC = () => {
     try {
       const result = await mfaService.verifyMfaEnrollment(otp.trim());
 
-      if (result.success && result.token) {
+      if (result.success) {
         sessionStorage.setItem('mfa_enroll_success', 'true'); // Persist across remount
-        setToken(result.token);
+        setAuthenticated(result.expiresAt);
         showSuccess('MFA enrollment complete!');
         navigate('/modules', { replace: true });
       } else {
@@ -178,8 +178,8 @@ const MfaEnroll: React.FC = () => {
   // Determine if session is critical (< 60 seconds)
   const isSessionCritical = countdown <= 60;
 
-  // Show validation hint while typing (not 6 digits yet)
-  const showLengthHint = otp.length > 0 && otp.length < 6 && !otpError;
+  // Show validation hint while typing (not enough digits yet)
+  const showLengthHint = otp.length > 0 && otp.length < VALIDATION_LIMITS.OTP_MIN && !otpError;
 
   // Get step title and subtitle
   const getStepContent = () => {
@@ -370,8 +370,8 @@ const MfaEnroll: React.FC = () => {
                     id="otp"
                     type="text"
                     inputMode="numeric"
-                    maxLength={6}
-                    placeholder="Enter 6-digit code"
+                    maxLength={VALIDATION_LIMITS.OTP_MAX}
+                    placeholder={`Enter ${VALIDATION_LIMITS.OTP_MIN}-digit code`}
                     value={otp}
                     onChange={handleOtpChange}
                     className={`${styles.styledInput} ${styles.otpInput} ${otpError ? styles.error : ''}`}
@@ -391,7 +391,7 @@ const MfaEnroll: React.FC = () => {
                 {/* Length hint while typing */}
                 {showLengthHint && (
                   <p id="otp-hint" className={styles.errorMessage}>
-                    Code must be 6 digits
+                    Code must be {VALIDATION_LIMITS.OTP_MIN} digits
                   </p>
                 )}
               </div>
@@ -400,7 +400,7 @@ const MfaEnroll: React.FC = () => {
               <button
                 type="submit"
                 className={`${styles.primaryButton} ${styles.mfaEnrollButton}`}
-                disabled={isLoading || otp.length < 6}
+                disabled={isLoading || otp.length < VALIDATION_LIMITS.OTP_MIN}
                 aria-busy={isLoading}
               >
                 {isLoading ? (

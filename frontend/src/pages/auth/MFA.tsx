@@ -17,7 +17,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { mfaService } from '../../services/mfaService';
 import { useAuth } from '../../contexts/AuthContext';
-import { validateOtp } from '../../utils/validation';
+import { validateOtp, VALIDATION_LIMITS } from '../../utils/validation';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { useToast, ToastContainer } from '../../components/common/Toast';
 import styles from '../../components/auth/AuthLayout.module.css';
@@ -38,7 +38,7 @@ const MFA: React.FC = () => {
 
   // Hooks
   const navigate = useNavigate();
-  const { setToken, logout } = useAuth();
+  const { setAuthenticated, logout } = useAuth();
   const { toasts, showSuccess, showError, showWarning, removeToast } = useToast();
 
   // Auto-focus OTP field on mount
@@ -80,7 +80,7 @@ const MFA: React.FC = () => {
    * Handle OTP input change
    */
   const handleOtpChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const onlyNums = e.target.value.replace(/\D/g, '').slice(0, 6);
+    const onlyNums = e.target.value.replace(/\D/g, '').slice(0, VALIDATION_LIMITS.OTP_MAX);
     setOtp(onlyNums);
     if (otpError) setOtpError('');
   };
@@ -102,8 +102,8 @@ const MFA: React.FC = () => {
     try {
       const result = await mfaService.verifyMfa(otp.trim());
 
-      if (result.success && result.token) {
-        setToken(result.token);
+      if (result.success) {
+        setAuthenticated(result.expiresAt);
         showSuccess('Authentication successful!');
         setTimeout(() => navigate('/modules', { replace: true }), 1000);
       } else {
@@ -137,7 +137,7 @@ const MFA: React.FC = () => {
       
       if (result.success) {
         showSuccess(result.message || 'Code sent to your email');
-        setOtpCooldown(90);
+        setOtpCooldown(60);  // Match backend throttle (60s)
       } else {
         showError(result.error || 'Failed to send code. Please try again.');
       }
@@ -159,8 +159,8 @@ const MFA: React.FC = () => {
   // Determine if session is critical (< 60 seconds)
   const isSessionCritical = countdown <= 60;
   
-  // Show validation hint while typing (not 6 digits yet)
-  const showLengthHint = otp.length > 0 && otp.length < 6 && !otpError;
+  // Show validation hint while typing (not enough digits yet)
+  const showLengthHint = otp.length > 0 && otp.length < VALIDATION_LIMITS.OTP_MIN && !otpError;
 
   return (
     <AuthLayout
@@ -211,8 +211,8 @@ const MFA: React.FC = () => {
               id="otp"
               type="text"
               inputMode="numeric"
-              maxLength={6}
-              placeholder="Enter 6-digit code"
+              maxLength={VALIDATION_LIMITS.OTP_MAX}
+              placeholder={`Enter ${VALIDATION_LIMITS.OTP_MIN}-digit code`}
               value={otp}
               onChange={handleOtpChange}
               className={`${styles.styledInput} ${styles.otpInput} ${otpError ? styles.error : ''}`}
@@ -232,7 +232,7 @@ const MFA: React.FC = () => {
           {/* Length hint while typing */}
           {showLengthHint && (
             <p id="otp-hint" className={styles.errorMessage}>
-              Code must be 6 digits
+              Code must be {VALIDATION_LIMITS.OTP_MIN} digits
             </p>
           )}
         </div>
@@ -241,7 +241,7 @@ const MFA: React.FC = () => {
         <button
           type="submit"
           className={`${styles.primaryButton} ${styles.mfaButton}`}
-          disabled={isVerifyLoading || otp.length < 6}
+          disabled={isVerifyLoading || otp.length < VALIDATION_LIMITS.OTP_MIN}
           aria-busy={isVerifyLoading}
         >
           {isVerifyLoading ? (

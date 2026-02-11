@@ -34,37 +34,43 @@ import { ApiClient, User } from './client';
 // Backend Response Types
 // ===========================
 
-/** Backend response for POST /login */
-interface LoginApiResponse {
-  success: boolean;
+/** Backend data payload for POST /login */
+interface LoginData {
   token?: string;
   mfa_required?: boolean;
   next?: string;
-  error?: string;
-  message?: string;
+  expires_at?: number; // Session expiry timestamp in milliseconds (when no MFA)
+  password_expired?: boolean; // Password has expired and must be changed
+  reset_token?: string; // Token for changing expired password
+  password_warning?: string; // Warning message if password expiring soon
 }
 
-/** Backend response for POST /register */
-interface RegisterApiResponse {
-  success: boolean;
-  message?: string;
-  error?: string;
-}
+/** Backend data payload for POST /register - no specific data fields, just success/message */
 
-/** Backend response for POST /auth/forgot-password */
-interface ForgotPasswordApiResponse {
-  success: boolean;
-  message?: string;
+/** Backend data payload for POST /auth/forgot-password */
+interface ForgotPasswordData {
   emailFound?: boolean;
   found?: boolean;
-  error?: string;
+  retry_after_seconds?: number;
 }
 
-/** Backend response for POST /auth/reset-password */
-interface ResetPasswordApiResponse {
-  success: boolean;
-  message?: string;
-  error?: string;
+/** Backend data payload for POST /auth/reset-password - no specific data fields */
+
+/** Backend data payload for POST /auth/refresh */
+interface RefreshTokenData {
+  token?: string;
+  expires_at?: number; // Session expiry timestamp in milliseconds
+}
+
+/** Backend data payload for GET /me */
+interface MeData {
+  email: string;
+  client_id: string;
+  role: string; // Role from database - not hardcoded
+  facility_id?: string;
+  manager_facilities?: string[];
+  assigned_technician?: string;
+  expires_at?: number;
 }
 
 // ===========================
@@ -116,26 +122,67 @@ export interface PasswordResetConfirm {
   password: string;
 }
 
+/**
+ * Change password request payload
+ *
+ * Matches BE Pydantic model: ChangePasswordIn
+ * @see Backend/modules/common/routes/auth_api_fastapi.py
+ *
+ * Two modes:
+ * 1. Normal change: currentPassword + newPassword (logged-in user)
+ * 2. Expired password: resetToken + newPassword (from password_expired response)
+ */
+export interface ChangePasswordRequest {
+  currentPassword?: string; // Required for normal change (logged-in user)
+  newPassword: string;
+  resetToken?: string; // Required for expired password change
+}
+
+// ===========================
+// OAuth2 / SSO Types
+// ===========================
+
+/** OAuth2 provider info returned from GET /auth/oauth2/providers */
+export interface OAuthProviderData {
+  provider_id: string;
+  display_name: string;
+}
+
+/** Result from getOAuthProviders() */
+export interface OAuthProvidersResult {
+  success: boolean;
+  providers: OAuthProviderData[];
+  error?: string;
+}
+
 // ===========================
 // Transformed Result Types
 // ===========================
 
 /**
  * Login result - Transformed response
- * 
+ *
  * POSSIBLE SCENARIOS:
  * -------------------
- * 1. Success: { success: true, token: "jwt..." }
+ * 1. Success (no MFA): { success: true, expiresAt: 1234567890000 }
  * 2. MFA Enrollment: { success: false, requiresMfaEnrollment: true, mfaRedirect: "/mfa/enroll" }
  * 3. MFA Verification: { success: false, requiresMfa: true }
  * 4. Invalid Credentials: { success: false, error: "Invalid email or password" }
+ * 5. Password Expired: { success: false, passwordExpired: true, resetToken: "abc123" }
+ * 6. Password Expiring Soon: { success: true, passwordWarning: "Your password expires in 7 days" }
+ *
+ * Note: token field is deprecated - auth is now via HttpOnly cookie
  */
 export interface LoginResult {
   success: boolean;
-  token?: string;
+  token?: string; // Deprecated - kept for backward compatibility
+  expiresAt?: number; // Session expiry timestamp in milliseconds
   requiresMfa?: boolean;
   requiresMfaEnrollment?: boolean;
   mfaRedirect?: string;
+  passwordExpired?: boolean; // Password has expired - user must change it
+  resetToken?: string; // Token for changing expired password
+  passwordWarning?: string; // Warning message if password expiring soon
   error?: string;
 }
 
@@ -154,6 +201,7 @@ export interface RegisterResult {
 export interface CurrentUserResult {
   success: boolean;
   user?: User;
+  expiresAt?: number; // Session expiry timestamp in milliseconds (for restoring expiry warning after page refresh)
   error?: string;
 }
 
@@ -165,6 +213,7 @@ export interface PasswordResetRequestResult {
   message?: string;
   emailFound?: boolean;
   error?: string;
+  retryAfterSeconds?: number;
 }
 
 /**
@@ -173,6 +222,27 @@ export interface PasswordResetRequestResult {
 export interface PasswordResetConfirmResult {
   success: boolean;
   message?: string;
+  error?: string;
+}
+
+/**
+ * Change password result - Transformed response
+ */
+export interface ChangePasswordResult {
+  success: boolean;
+  message?: string;
+  error?: string;
+}
+
+/**
+ * Token refresh result - Transformed response
+ *
+ * Note: token field is deprecated - auth is now via HttpOnly cookie
+ */
+export interface RefreshTokenResult {
+  success: boolean;
+  token?: string; // Deprecated - kept for backward compatibility
+  expiresAt?: number; // Session expiry timestamp in milliseconds
   error?: string;
 }
 
@@ -226,7 +296,7 @@ export const authService = {
    * }
    */
   async login(email: string, password: string): Promise<LoginResult> {
-    const response = await ApiClient.post<LoginApiResponse>(
+    const response = await ApiClient.post<LoginData>(
       '/login',
       {
         email: email.trim(),
@@ -238,10 +308,14 @@ export const authService = {
     // Transform raw response into clean domain type
     return {
       success: response.success || false,
-      token: response.token,
-      requiresMfa: response.mfa_required || false,
-      requiresMfaEnrollment: response.next === '/mfa/enroll',
-      mfaRedirect: response.next,
+      token: response.data?.token, // Deprecated - kept for backward compatibility
+      expiresAt: response.data?.expires_at, // Session expiry (only present when no MFA)
+      requiresMfa: response.data?.mfa_required || false,
+      requiresMfaEnrollment: response.data?.next === '/mfa/enroll',
+      mfaRedirect: response.data?.next,
+      passwordExpired: response.data?.password_expired,
+      resetToken: response.data?.reset_token,
+      passwordWarning: response.data?.password_warning,
       error: response.error || response.message
     };
   },
@@ -267,7 +341,7 @@ export const authService = {
    * }
    */
   async register(data: RegisterRequest): Promise<RegisterResult> {
-    const response = await ApiClient.post<RegisterApiResponse>(
+    const response = await ApiClient.post(
       '/register',
       {
         email: data.email.trim(),
@@ -307,33 +381,22 @@ export const authService = {
    * }
    */
   async getCurrentUser(): Promise<CurrentUserResult> {
-    // /me endpoint returns user fields directly in response body
-    // Type cast needed since ApiResponse doesn't include user fields
-    const response = await ApiClient.get<User>('/me', true) as unknown as {
-      success: boolean;
-      email?: string;
-      client_id?: string;
-      role?: 'admin' | 'director' | 'manager' | 'technician';
-      facility_id?: string;
-      manager_facilities?: string[];
-      assigned_technician?: string;
-      error?: string;
-    };
+    const response = await ApiClient.get<MeData>('/me', true);
 
-    // Extract user fields directly from response (not response.data)
-    // ApiClient spreads API response fields into the result object
-    const user: User | undefined = response.email ? {
-      email: response.email,
-      client_id: response.client_id!,
-      role: response.role!,
-      facility_id: response.facility_id,
-      manager_facilities: response.manager_facilities,
-      assigned_technician: response.assigned_technician
+    // Extract user from response.data
+    const user: User | undefined = response.data?.email ? {
+      email: response.data.email,
+      client_id: response.data.client_id,
+      role: response.data.role,
+      facility_id: response.data.facility_id,
+      manager_facilities: response.data.manager_facilities,
+      assigned_technician: response.data.assigned_technician
     } : undefined;
 
     return {
       success: response.success !== false,
       user: user,
+      expiresAt: response.data?.expires_at,
       error: response.error
     };
   },
@@ -365,7 +428,7 @@ export const authService = {
    * }
    */
   async requestPasswordReset(email: string): Promise<PasswordResetRequestResult> {
-    const response = await ApiClient.post<ForgotPasswordApiResponse>(
+    const response = await ApiClient.post<ForgotPasswordData>(
       '/auth/forgot-password',
       { email: email.trim() },
       false // No auth required
@@ -374,8 +437,9 @@ export const authService = {
     return {
       success: response.success || false,
       message: response.message,
-      emailFound: response.emailFound ?? response.found, // Support both old and new formats
-      error: response.error
+      emailFound: response.data?.emailFound ?? response.data?.found,
+      error: response.error,
+      retryAfterSeconds: response.data?.retry_after_seconds
     };
   },
 
@@ -399,7 +463,7 @@ export const authService = {
    * }
    */
   async resetPassword(token: string, password: string): Promise<PasswordResetConfirmResult> {
-    const response = await ApiClient.post<ResetPasswordApiResponse>(
+    const response = await ApiClient.post(
       '/auth/reset-password',
       {
         token: token.trim(),
@@ -416,25 +480,147 @@ export const authService = {
   },
 
   /**
-   * Logout - clears local authentication state
-   * 
+   * Change password - for authenticated users or users with expired passwords
+   *
+   * TRANSFORMATION:
+   * ---------------
+   * Raw API response → ChangePasswordResult with normalized message
+   *
+   * TWO MODES:
+   * ----------
+   * 1. Normal change (logged-in user): currentPassword + newPassword
+   * 2. Expired password: resetToken + newPassword
+   *
+   * @param data - Change password data
+   * @returns ChangePasswordResult with success/error
+   *
+   * @example
+   * // Normal change (logged-in user)
+   * const result = await authService.changePassword({
+   *   currentPassword: 'oldPassword',
+   *   newPassword: 'newPassword123'
+   * });
+   *
+   * // Expired password change
+   * const result = await authService.changePassword({
+   *   resetToken: 'token-from-login',
+   *   newPassword: 'newPassword123'
+   * });
+   */
+  async changePassword(data: ChangePasswordRequest): Promise<ChangePasswordResult> {
+    const response = await ApiClient.post(
+      '/auth/change-password',
+      {
+        current_password: data.currentPassword,
+        new_password: data.newPassword,
+        reset_token: data.resetToken,
+      },
+      !data.resetToken // Include auth only for normal change (not expired password)
+    );
+
+    return {
+      success: response.success || false,
+      message: response.message,
+      error: response.error
+    };
+  },
+
+  /**
+   * Refresh JWT token before it expires
+   *
+   * TRANSFORMATION:
+   * ---------------
+   * Raw API response → RefreshTokenResult with new token
+   *
+   * USAGE:
+   * ------
+   * Called by AuthContext when:
+   * - User clicks "Extend Session" in expiry warning modal
+   * - Optionally: Auto-refresh when token is near expiry
+   *
+   * REQUIRES: Valid (non-expired) JWT token
+   *
+   * @returns RefreshTokenResult with new token
+   *
+   * @example
+   * const result = await authService.refreshToken();
+   * if (result.success && result.token) {
+   *   localStorage.setItem('token', result.token);
+   * }
+   */
+  async refreshToken(): Promise<RefreshTokenResult> {
+    const response = await ApiClient.post<RefreshTokenData>(
+      '/auth/refresh',
+      {},
+      true // Requires auth (via cookie)
+    );
+
+    return {
+      success: response.success || false,
+      token: response.data?.token, // Deprecated - kept for backward compatibility
+      expiresAt: response.data?.expires_at, // New session expiry timestamp
+      error: response.error
+    };
+  },
+
+  /**
+   * Logout - clears authentication cookie via backend
+   *
    * TEAM NOTE:
    * ----------
-   * This does NOT call a backend endpoint. It only clears localStorage.
-   * Your backend uses JWT tokens (stateless), so no server-side logout needed.
-   * 
-   * If you later add session management, you'd call:
-   * ApiClient.post('/logout')
-   * 
+   * This calls the backend /logout endpoint which clears the HttpOnly cookie.
+   * Since the cookie is HttpOnly, JavaScript cannot clear it directly.
+   *
    * USAGE:
    * ------
    * Called by AuthContext when:
    * - User clicks logout button
    * - 401 Unauthorized detected (session expired)
    * - Manual logout needed
+   *
+   * @returns Promise that resolves when logout is complete
    */
-  logout(): void {
+  async logout(): Promise<void> {
+    try {
+      // Call backend to clear the HttpOnly cookie
+      await ApiClient.post('/logout', {}, false);
+    } catch {
+      // Ignore errors - we want logout to succeed even if API fails
+    }
+    // Also clear any localStorage items from previous implementation
     localStorage.removeItem('token');
-    localStorage.removeItem('pendingToken'); // Token stored during MFA flow
+    localStorage.removeItem('pendingToken');
+  },
+
+  // ===========================
+  // OAuth2 / SSO Methods
+  // ===========================
+
+  /**
+   * Fetch available OAuth2/OIDC providers for the login page.
+   *
+   * Called on the Login page mount to decide which "Sign in with ..."
+   * buttons to render.  No authentication required.
+   *
+   * @param clientCode - Optional client code to filter providers by hospital
+   * @returns List of available providers with display info
+   */
+  async getOAuthProviders(clientCode?: string): Promise<OAuthProvidersResult> {
+    try {
+      const params = clientCode
+        ? `?client_code=${encodeURIComponent(clientCode)}`
+        : '';
+      const response = await ApiClient.get<OAuthProviderData[]>(
+        `/auth/oauth2/providers${params}`,
+        false, // No auth required
+      );
+      return {
+        success: true,
+        providers: response.data || [],
+      };
+    } catch {
+      // Silently fail — login page still works without OAuth buttons
+      return { success: false, providers: [] };
+    }
   },
 };

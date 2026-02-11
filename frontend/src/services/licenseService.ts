@@ -1,74 +1,72 @@
 /**
  * License Service
- * 
+ *
  * Service layer for license-related API operations.
- * 
- * Location: src/features/license/services/licenseService.ts
- * 
+ *
  * ============================================================================
- * PURPOSE
+ * API ENDPOINTS (New Format)
  * ============================================================================
- * Provides methods to:
- * - Fetch all module licenses for the current user
- * - Check if a specific module is licensed
- * 
- * ============================================================================
- * API ENDPOINTS
- * ============================================================================
- * GET /api/modules
- *   Response: { modules: { "RxAsset": true, "RxAdmin": false, ... } }
- * 
- * GET /api/modules/{module_name}
- *   Response: { module: "RxAsset", licensed: true }
- * 
- * ============================================================================
- * BACKEND BEHAVIOR
- * ============================================================================
- * The backend checks licenses in this order:
- * 1. User-level licenses (user_module_licenses table)
- * 2. Client-level licenses (client_modules table) - fallback
- * 
- * Time-bound licensing is enforced:
- * - license_startdate / license_enddate are checked
- * - Expired licenses return false
- * 
+ * GET /core-api/v1/modules?facility_id={id}
+ *   Response: { modules: [{ module_id, module_name, ..., license: {...} }] }
+ *
+ * GET /core-api/v1/modules/{module_name}/access?facility_id={id}
+ *   Response: { module, has_access, reason, license_type, is_facility_specific }
+ *
+ * GET /core-api/v1/modules/legacy
+ *   Response: { modules: { "rxasset": true, ... } }  (backward compatible)
+ *
+ * @see Module_Landing_Todo.md for full API documentation
+ * @see module.types.ts for type definitions
  * @module services/licenseService
  */
 
 import { ApiClient } from './client';
+import type { ApiModuleResponse } from '../types/module.types';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
 /**
- * License map returned from API
- * Key: module name (e.g., "RxAsset")
- * Value: boolean (true = licensed)
+ * Legacy license map (backward compatible)
  */
 export type LicenseMap = Record<string, boolean>;
 
 /**
- * Response from GET /api/modules
- *
- * Matches BE Pydantic model: ModulesResponse
- * @see Backend/modules/licensing/schemas/license_schemas.py
+ * Legacy response from GET /core-api/v1/modules/legacy
  */
-export interface ModulesResponse {
+export interface LegacyModulesResponse {
   success: boolean;
   modules: LicenseMap;
 }
 
 /**
- * Response from GET /api/modules/{name}
- *
- * Matches BE Pydantic model: ModuleCheckResponse
- * @see Backend/modules/licensing/schemas/license_schemas.py
+ * Response from GET /core-api/v1/modules (new format)
+ */
+export interface ModulesResponse {
+  success: boolean;
+  modules: ApiModuleResponse[];
+}
+
+/**
+ * Response from GET /core-api/v1/modules/{name}
  */
 export interface ModuleCheckResponse {
   success: boolean;
   module: string;
   licensed: boolean;
+}
+
+/**
+ * Response from GET /core-api/v1/modules/{name}/access
+ */
+export interface ModuleAccessResponse {
+  success: boolean;
+  module: string;
+  has_access: boolean;
+  reason: string | null;
+  license_type: string | null;
+  is_facility_specific: boolean | null;
 }
 
 /**
@@ -88,23 +86,28 @@ class LicenseService {
   private readonly baseEndpoint = '/modules';
 
   /**
-   * Fetch all module licenses for the current user
-   * 
-   * @returns LicenseMap with module names as keys and licensed status as values
-   * 
+   * Fetch all modules with full license info (NEW API)
+   *
+   * @param facilityId - Optional facility ID for facility-specific licenses
+   * @returns Array of modules with license data
+   *
    * @example
    * ```ts
-   * const result = await licenseService.getModuleLicenses();
+   * const result = await licenseService.getModulesWithLicenses(1);
    * if (result.success) {
-   *   console.log(result.data); // { RxAsset: true, RxAdmin: false, ... }
+   *   result.data.forEach(m => console.log(m.module_name, m.license?.license_status));
    * }
    * ```
    */
-  async getModuleLicenses(): Promise<LicenseResult<LicenseMap>> {
+  async getModulesWithLicenses(facilityId?: number): Promise<LicenseResult<ApiModuleResponse[]>> {
     try {
-      const response = await ApiClient.get<ModulesResponse & { success?: boolean }>(this.baseEndpoint);
+      const endpoint = facilityId
+        ? `${this.baseEndpoint}?facility_id=${facilityId}`
+        : this.baseEndpoint;
 
-      // Check for API-level success flag (standardized format)
+      const response = await ApiClient.get<ModulesResponse>(endpoint);
+
+      // Check for API-level success flag
       if (response.success === false) {
         return {
           success: false,
@@ -113,19 +116,121 @@ class LicenseService {
       }
 
       // Handle different response structures from ApiClient
-      // ApiClient may return { data: { modules: {...} } } or { modules: {...} } directly
-      let modules: LicenseMap | undefined;
+      let modules: ApiModuleResponse[] | undefined;
 
       if (response.data?.modules) {
-        // Standard wrapped response: { data: { modules: {...} } }
         modules = response.data.modules;
       } else if ((response as unknown as ModulesResponse)?.modules) {
-        // Direct response: { modules: {...} }
         modules = (response as unknown as ModulesResponse).modules;
       }
 
       if (!modules) {
         console.warn('[LicenseService] Invalid response format:', response);
+        return {
+          success: false,
+          error: 'Invalid response from server',
+        };
+      }
+
+      return {
+        success: true,
+        data: modules,
+      };
+    } catch (error) {
+      console.error('[LicenseService] Failed to fetch modules:', error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Failed to fetch modules',
+      };
+    }
+  }
+
+  /**
+   * Check detailed access for a specific module (NEW API)
+   *
+   * @param moduleName - Module name (e.g., "rxasset")
+   * @param facilityId - Optional facility ID
+   * @returns Access status with detailed reason if denied
+   *
+   * @example
+   * ```ts
+   * const result = await licenseService.checkModuleAccess('rxasset', 1);
+   * if (!result.data?.has_access) {
+   *   console.log('Denied:', result.data?.reason); // 'maintenance', 'expired', etc.
+   * }
+   * ```
+   */
+  async checkModuleAccess(
+    moduleName: string,
+    facilityId?: number
+  ): Promise<LicenseResult<ModuleAccessResponse>> {
+    try {
+      const endpoint = facilityId
+        ? `${this.baseEndpoint}/${moduleName}/access?facility_id=${facilityId}`
+        : `${this.baseEndpoint}/${moduleName}/access`;
+
+      const response = await ApiClient.get<ModuleAccessResponse>(endpoint);
+
+      if (response.success === false) {
+        return {
+          success: false,
+          error: (response as any).error || 'Request failed',
+        };
+      }
+
+      const data = response.data || (response as unknown as ModuleAccessResponse);
+
+      return {
+        success: true,
+        data: {
+          success: true,
+          module: data.module,
+          has_access: data.has_access,
+          reason: data.reason,
+          license_type: data.license_type,
+          is_facility_specific: data.is_facility_specific,
+        },
+      };
+    } catch (error) {
+      console.error(`[LicenseService] Failed to check access for ${moduleName}:`, error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Failed to check access',
+      };
+    }
+  }
+
+  // ============================================================================
+  // LEGACY METHODS (Backward Compatible)
+  // ============================================================================
+
+  /**
+   * Fetch all module licenses for the current user (LEGACY)
+   *
+   * @deprecated Use getModulesWithLicenses() for full module data
+   * @returns LicenseMap with module names as keys and licensed status as values
+   */
+  async getModuleLicenses(): Promise<LicenseResult<LicenseMap>> {
+    try {
+      const response = await ApiClient.get<LegacyModulesResponse>(`${this.baseEndpoint}/legacy`);
+
+      if (response.success === false) {
+        return {
+          success: false,
+          error: (response as any).error || 'Request failed',
+        };
+      }
+
+      let modules: LicenseMap | undefined;
+
+      if (response.data?.modules) {
+        modules = response.data.modules;
+      } else if ((response as unknown as LegacyModulesResponse)?.modules) {
+        modules = (response as unknown as LegacyModulesResponse).modules;
+      }
+
+      if (!modules) {
+        console.warn('[LicenseService] Invalid legacy response format:', response);
         return {
           success: false,
           error: 'Invalid response from server',
@@ -146,26 +251,18 @@ class LicenseService {
   }
 
   /**
-   * Check if a specific module is licensed
-   * 
-   * @param moduleName - Name of the module (e.g., "RxAsset")
+   * Check if a specific module is licensed (LEGACY)
+   *
+   * @deprecated Use checkModuleAccess() for detailed status
+   * @param moduleName - Name of the module (e.g., "rxasset")
    * @returns boolean indicating if module is licensed
-   * 
-   * @example
-   * ```ts
-   * const result = await licenseService.checkModuleLicense('RxAsset');
-   * if (result.success && result.data) {
-   *   // Module is licensed
-   * }
-   * ```
    */
   async checkModuleLicense(moduleName: string): Promise<LicenseResult<boolean>> {
     try {
-      const response = await ApiClient.get<ModuleCheckResponse & { success?: boolean }>(
+      const response = await ApiClient.get<ModuleCheckResponse>(
         `${this.baseEndpoint}/${moduleName}`
       );
 
-      // Check for API-level success flag (standardized format)
       if (response.success === false) {
         return {
           success: false,
@@ -173,7 +270,6 @@ class LicenseService {
         };
       }
 
-      // Handle response - ApiClient may return wrapped or direct format
       const licensed = response.data?.licensed ?? (response as unknown as ModuleCheckResponse)?.licensed;
 
       if (licensed === undefined) {

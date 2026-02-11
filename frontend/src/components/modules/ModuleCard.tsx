@@ -1,26 +1,38 @@
 /**
  * ModuleCard Component
- * 
+ *
  * Individual module card with license-based visual states.
- * 
+ *
  * ============================================================================
- * OPTION C BEHAVIOR
+ * MODULE STATES
  * ============================================================================
- * 
- * | State              | Visual           | Hover      | Clickable | Action        |
- * |--------------------|------------------|------------|-----------|---------------|
- * | Licensed + Role    | Active (colored) | Glow/lift  | Yes       | Navigate      |
- * | Licensed + No Role | Active (colored) | Glow/lift  | Yes       | Toast (role)  |
- * | Not Licensed       | Locked (grayed)  | None       | Yes       | Toast (sales) |
- * 
- * All cards are clickable. Visual state indicates access level.
- * Locked cards show toast on click instead of navigating.
- * 
+ *
+ * | State       | Visual           | Icon    | Footer Text              |
+ * |-------------|------------------|---------|--------------------------|
+ * | licensed    | Active (colored) | None    | "Open Module"            |
+ * | no_license  | Locked (grayed)  | Lock    | "Contact sales to unlock"|
+ * | expired     | Locked (grayed)  | Clock   | "License expired"        |
+ * | suspended   | Locked (grayed)  | Pause   | "Access suspended"       |
+ * | cancelled   | Locked (grayed)  | XCircle | "License cancelled"      |
+ * | maintenance | Locked (grayed)  | Wrench  | "Under maintenance"      |
+ *
+ * All cards are clickable. Toast provides feedback for access denial.
+ *
  * @module components/ModuleCard
  */
 
 import React, { memo, useCallback, useState } from 'react';
-import type { Module, ModuleStats } from '../../types/module.types';
+import {
+  Lock,
+  ArrowRight,
+  Sparkles,
+  Clock,
+  Zap,
+  Wrench,
+  PauseCircle,
+  XCircle,
+} from 'lucide-react';
+import type { Module, ModuleStats, ModuleState } from '../../types/module.types';
 import styles from './ModuleCard.module.css';
 
 /**
@@ -29,38 +41,31 @@ import styles from './ModuleCard.module.css';
 interface ModuleCardProps {
   /** Module data to display */
   module: Module;
-  
+
   /** Click handler (fires for ALL cards) */
   onClick: (module: Module, isLicensed: boolean, hasRoleAccess: boolean) => void;
-  
+
   /** Whether this is the last visited module */
   isLastVisited?: boolean;
-  
+
   /** Whether to show quick stats */
   showStats?: boolean;
-  
+
   /** Whether user has license for this module (controls visual state) */
   isLicensed?: boolean;
-  
+
   /** Whether user has required role for this module */
   hasRoleAccess?: boolean;
+
+  /** Badge count to display (e.g., pending users for RxAdmin) */
+  badgeCount?: number;
+
+  /** Module state for detailed rendering (maintenance, expired, etc.) */
+  moduleState?: ModuleState;
 }
 
 /**
  * Quick Stats Placeholder
- *
- * Stats are shown as "No data yet" until backend stats API is implemented.
- *
- * FUTURE IMPLEMENTATION:
- * 1. Create statsService.ts to fetch per-module statistics
- * 2. Add GET /api/modules/{name}/stats endpoint to backend
- * 3. Pass real stats data via props or fetch in component
- * 4. Update this constant to be fetched dynamically
- *
- * Example future response:
- * { label: '12 pending requests', highlight: true }
- *
- * @see ModuleLanding.tsx showStats flag to enable/disable stats display
  */
 const STATS_PLACEHOLDER: ModuleStats = {
   label: 'No data yet',
@@ -68,37 +73,43 @@ const STATS_PLACEHOLDER: ModuleStats = {
 };
 
 /**
- * Icons
+ * State configuration for visual rendering
  */
-const Icons = {
-  Lock: () => (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-    </svg>
-  ),
-  Arrow: () => (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <line x1="5" y1="12" x2="19" y2="12"></line>
-      <polyline points="12 5 19 12 12 19"></polyline>
-    </svg>
-  ),
-  Sparkle: () => (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M12 0L14.59 9.41L24 12L14.59 14.59L12 24L9.41 14.59L0 12L9.41 9.41L12 0Z"/>
-    </svg>
-  ),
-  Clock: () => (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10"></circle>
-      <polyline points="12 6 12 12 16 14"></polyline>
-    </svg>
-  ),
-  Zap: () => (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-    </svg>
-  ),
+const STATE_CONFIG: Record<ModuleState, {
+  icon: React.ReactNode;
+  footerText: string;
+  ariaLabel: string;
+}> = {
+  licensed: {
+    icon: null,
+    footerText: 'Open Module',
+    ariaLabel: 'Open',
+  },
+  no_license: {
+    icon: <Lock size={14} strokeWidth={2.5} />,
+    footerText: 'Contact sales to unlock',
+    ariaLabel: 'License required, click for details',
+  },
+  expired: {
+    icon: <Clock size={14} strokeWidth={2.5} />,
+    footerText: 'License expired',
+    ariaLabel: 'License expired, click for details',
+  },
+  suspended: {
+    icon: <PauseCircle size={14} strokeWidth={2.5} />,
+    footerText: 'Access suspended',
+    ariaLabel: 'Access suspended, click for details',
+  },
+  cancelled: {
+    icon: <XCircle size={14} strokeWidth={2.5} />,
+    footerText: 'License cancelled',
+    ariaLabel: 'License cancelled, click for details',
+  },
+  maintenance: {
+    icon: <Wrench size={14} strokeWidth={2.5} />,
+    footerText: 'Under maintenance',
+    ariaLabel: 'Under maintenance, click for details',
+  },
 };
 
 /**
@@ -106,7 +117,7 @@ const Icons = {
  */
 const hexToRgb = (hex: string): string => {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  return result 
+  return result
     ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}`
     : '34, 175, 245';
 };
@@ -132,21 +143,27 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
   showStats = true,
   isLicensed = true,
   hasRoleAccess = true,
+  badgeCount = 0,
+  moduleState = 'licensed',
 }) => {
   const [isHovered, setIsHovered] = useState(false);
-  
-  // Visual state based on LICENSE only
-  // Role check happens on click, not visually
-  const isVisuallyActive = isLicensed;
+
+  // Determine effective state (moduleState takes priority if provided)
+  const effectiveState: ModuleState = moduleState !== 'licensed'
+    ? moduleState
+    : (isLicensed ? 'licensed' : 'no_license');
+
+  // Visual state - only "licensed" is active
+  const isVisuallyActive = effectiveState === 'licensed';
+
+  // Get state configuration
+  const stateConfig = STATE_CONFIG[effectiveState];
 
   /**
    * Get stats for this module
-   *
-   * Currently returns placeholder. When stats API is implemented,
-   * this could fetch real data or receive stats via props.
    */
   const stats = STATS_PLACEHOLDER;
-  
+
   /**
    * Handle card click - ALWAYS fires, parent handles access logic
    */
@@ -175,18 +192,23 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
 
   // Aria label
   const getAriaLabel = (): string => {
-    if (!isLicensed) return `${module.name} - License required, click for details`;
-    if (!hasRoleAccess) return `${module.name} - Admin access required, click for details`;
+    if (!isVisuallyActive) {
+      return `${module.name} - ${stateConfig.ariaLabel}`;
+    }
+    if (!hasRoleAccess) {
+      return `${module.name} - Admin access required, click for details`;
+    }
     return `Open ${module.name}`;
   };
 
   return (
     <div
       className={`
-        ${styles.moduleCard} 
+        ${styles.moduleCard}
         ${isVisuallyActive ? styles.active : styles.locked}
         ${isHovered && isVisuallyActive ? styles.hovered : ''}
         ${isLastVisited && isVisuallyActive ? styles.lastVisited : ''}
+        ${effectiveState === 'maintenance' ? styles.maintenance : ''}
       `}
       style={cardStyle}
       onClick={handleClick}
@@ -200,7 +222,14 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
       {/* Last visited badge - only for licensed modules */}
       {isLastVisited && isVisuallyActive && (
         <div className={styles.lastVisitedBadge}>
-          <Icons.Clock /> Last visited
+          <Clock size={12} /> Last visited
+        </div>
+      )}
+
+      {/* Notification badge - for modules with pending items (e.g., RxAdmin) */}
+      {badgeCount > 0 && isVisuallyActive && (
+        <div className={styles.notificationBadge}>
+          {badgeCount > 99 ? '99+' : badgeCount}
         </div>
       )}
 
@@ -214,10 +243,10 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
           <div className={styles.cardIcon}>
             <span>{getIconLetters(module.name)}</span>
           </div>
-          {/* Lock overlay - only for unlicensed */}
-          {!isVisuallyActive && (
+          {/* Status overlay - for non-licensed states */}
+          {!isVisuallyActive && stateConfig.icon && (
             <div className={styles.lockOverlay}>
-              <Icons.Lock />
+              {stateConfig.icon}
             </div>
           )}
         </div>
@@ -230,7 +259,7 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
           {/* Quick Stats - only for licensed */}
           {showStats && isVisuallyActive && stats && (
             <div className={`${styles.cardStats} ${stats.highlight ? styles.highlight : ''}`}>
-              <Icons.Zap />
+              <Zap size={12} />
               <span>{stats.label}</span>
             </div>
           )}
@@ -241,12 +270,16 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
           {isVisuallyActive ? (
             <div className={styles.cardAction}>
               <span>Open Module</span>
-              <Icons.Arrow />
+              <ArrowRight size={18} />
             </div>
           ) : (
             <div className={styles.cardUpgrade}>
-              <Icons.Sparkle />
-              <span>Contact sales to unlock</span>
+              {effectiveState === 'maintenance' ? (
+                <Wrench size={12} />
+              ) : (
+                <Sparkles size={12} />
+              )}
+              <span>{stateConfig.footerText}</span>
             </div>
           )}
         </div>
@@ -265,7 +298,9 @@ export const ModuleCard = memo(ModuleCardComponent, (prevProps, nextProps) => {
     prevProps.isLastVisited === nextProps.isLastVisited &&
     prevProps.showStats === nextProps.showStats &&
     prevProps.isLicensed === nextProps.isLicensed &&
-    prevProps.hasRoleAccess === nextProps.hasRoleAccess
+    prevProps.hasRoleAccess === nextProps.hasRoleAccess &&
+    prevProps.badgeCount === nextProps.badgeCount &&
+    prevProps.moduleState === nextProps.moduleState
   );
 });
 

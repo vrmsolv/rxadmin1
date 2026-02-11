@@ -3,26 +3,28 @@
  *
  * Manages license state and provides license utilities across the app.
  *
- * Location: src/contexts/LicenseContext.tsx
- *
  * ============================================================================
  * PURPOSE
  * ============================================================================
  * - Fetches and caches module licenses on mount (after auth)
  * - Provides `isLicensed(moduleName)` for quick license checks
+ * - Provides `getModuleState(moduleName)` for detailed state
+ * - Supports facility-specific license lookups
  * - Handles loading and error states
- * - Refreshes licenses when needed
  *
  * ============================================================================
  * USAGE
  * ============================================================================
  * ```tsx
- * // In component
- * const { isLicensed, licenses, loading } = useLicense();
+ * const { isLicensed, getModuleState, modules, loading } = useLicense();
  *
- * if (isLicensed('RxAsset')) {
+ * // Quick boolean check
+ * if (isLicensed('rxasset')) {
  *   // User has access to RxAsset
  * }
+ *
+ * // Detailed state check
+ * const state = getModuleState('rxasset'); // 'licensed', 'expired', 'maintenance', etc.
  * ```
  *
  * ============================================================================
@@ -37,26 +39,27 @@
  * </AuthProvider>
  * ```
  *
- * ============================================================================
- * STATE MANAGEMENT
- * ============================================================================
- * Uses useReducer for atomic state updates (same pattern as AuthContext).
- * Licenses are fetched once on auth, then cached in state.
- *
+ * @see Module_Landing_Todo.md for state definitions
  * @module context/LicenseContext
  */
 
 import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
 import { licenseService, LicenseMap } from '../services/licenseService';
 import { useAuth } from './AuthContext';
+import type { ApiModuleResponse, ModuleState } from '../types/module.types';
+import { getModuleState as computeModuleState } from '../types/module.types';
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
 interface LicenseState {
-  /** Map of module names to licensed status */
+  /** Full module data from API */
+  modules: ApiModuleResponse[];
+  /** Legacy license map for backward compatibility */
   licenses: LicenseMap;
+  /** Current facility ID for license lookups */
+  facilityId: number | null;
   /** Loading state during fetch */
   loading: boolean;
   /** Error message if fetch failed */
@@ -66,10 +69,16 @@ interface LicenseState {
 }
 
 interface LicenseContextType extends LicenseState {
-  /** Check if a specific module is licensed */
+  /** Check if a specific module is licensed (boolean) */
   isLicensed: (moduleName: string) => boolean;
+  /** Get detailed module state for rendering */
+  getModuleState: (moduleName: string) => ModuleState;
+  /** Get full module data by name */
+  getModule: (moduleName: string) => ApiModuleResponse | undefined;
   /** Refresh licenses from API */
-  refreshLicenses: () => Promise<void>;
+  refreshLicenses: (facilityId?: number) => Promise<void>;
+  /** Set facility ID for license lookups */
+  setFacilityId: (facilityId: number | null) => void;
 }
 
 // ============================================================================
@@ -78,12 +87,15 @@ interface LicenseContextType extends LicenseState {
 
 type LicenseAction =
   | { type: 'SET_LOADING'; payload: boolean }
-  | { type: 'SET_LICENSES'; payload: LicenseMap }
+  | { type: 'SET_MODULES'; payload: { modules: ApiModuleResponse[]; facilityId: number | null } }
   | { type: 'SET_ERROR'; payload: string }
+  | { type: 'SET_FACILITY_ID'; payload: number | null }
   | { type: 'RESET' };
 
 const initialState: LicenseState = {
+  modules: [],
   licenses: {},
+  facilityId: null,
   loading: true,
   error: null,
   initialized: false,
@@ -94,14 +106,24 @@ function licenseReducer(state: LicenseState, action: LicenseAction): LicenseStat
     case 'SET_LOADING':
       return { ...state, loading: action.payload };
 
-    case 'SET_LICENSES':
+    case 'SET_MODULES': {
+      // Build legacy license map from module data
+      const licenses: LicenseMap = {};
+      action.payload.modules.forEach((m) => {
+        const moduleState = computeModuleState(m);
+        licenses[m.module_name] = moduleState === 'licensed';
+      });
+
       return {
         ...state,
-        licenses: action.payload,
+        modules: action.payload.modules,
+        licenses,
+        facilityId: action.payload.facilityId,
         loading: false,
         error: null,
         initialized: true,
       };
+    }
 
     case 'SET_ERROR':
       return {
@@ -109,6 +131,12 @@ function licenseReducer(state: LicenseState, action: LicenseAction): LicenseStat
         error: action.payload,
         loading: false,
         initialized: true,
+      };
+
+    case 'SET_FACILITY_ID':
+      return {
+        ...state,
+        facilityId: action.payload,
       };
 
     case 'RESET':
@@ -131,69 +159,98 @@ const LicenseContext = createContext<LicenseContextType | undefined>(undefined);
 
 export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, dispatch] = useReducer(licenseReducer, initialState);
-  const { isAuthenticated, token } = useAuth();
+  const { isAuthenticated, user } = useAuth();
 
   /**
-   * Fetch licenses from API
+   * Fetch modules with licenses from API
    */
-  const fetchLicenses = useCallback(async () => {
+  const fetchModules = useCallback(async (facilityId?: number) => {
     dispatch({ type: 'SET_LOADING', payload: true });
 
-    const result = await licenseService.getModuleLicenses();
+    const result = await licenseService.getModulesWithLicenses(facilityId);
 
     if (result.success && result.data) {
-      dispatch({ type: 'SET_LICENSES', payload: result.data });
+      dispatch({
+        type: 'SET_MODULES',
+        payload: {
+          modules: result.data,
+          facilityId: facilityId ?? null,
+        },
+      });
     } else {
-      console.error('[LicenseContext] Failed to load licenses:', result.error);
-      dispatch({ type: 'SET_ERROR', payload: result.error || 'Failed to load licenses' });
+      console.error('[LicenseContext] Failed to load modules:', result.error);
+      dispatch({ type: 'SET_ERROR', payload: result.error || 'Failed to load modules' });
     }
   }, []);
 
   /**
    * Public method to refresh licenses
    */
-  const refreshLicenses = useCallback(async () => {
+  const refreshLicenses = useCallback(async (facilityId?: number) => {
     if (isAuthenticated) {
-      await fetchLicenses();
+      await fetchModules(facilityId ?? state.facilityId ?? undefined);
     }
-  }, [isAuthenticated, fetchLicenses]);
+  }, [isAuthenticated, fetchModules, state.facilityId]);
 
   /**
-   * Check if a module is licensed
-   *
-   * @param moduleName - Module name (case-insensitive matching attempted)
-   * @returns true if licensed, false otherwise
+   * Set facility ID and refetch licenses
    */
-  const isLicensed = useCallback((moduleName: string): boolean => {
-    // Direct match first
-    if (state.licenses[moduleName] !== undefined) {
-      return state.licenses[moduleName];
+  const setFacilityId = useCallback((facilityId: number | null) => {
+    dispatch({ type: 'SET_FACILITY_ID', payload: facilityId });
+    if (isAuthenticated) {
+      fetchModules(facilityId ?? undefined);
     }
+  }, [isAuthenticated, fetchModules]);
+
+  /**
+   * Get full module data by name
+   */
+  const getModule = useCallback((moduleName: string): ApiModuleResponse | undefined => {
+    // Direct match first
+    let module = state.modules.find((m) => m.module_name === moduleName);
+    if (module) return module;
 
     // Case-insensitive fallback
     const lowerName = moduleName.toLowerCase();
-    for (const [key, value] of Object.entries(state.licenses)) {
-      if (key.toLowerCase() === lowerName) {
-        return value;
-      }
-    }
+    module = state.modules.find((m) => m.module_name.toLowerCase() === lowerName);
+    return module;
+  }, [state.modules]);
 
-    // Not found = not licensed
-    console.warn(`[LicenseContext] Module "${moduleName}" not found in licenses`);
-    return false;
-  }, [state.licenses]);
+  /**
+   * Get detailed module state for rendering
+   */
+  const getModuleState = useCallback((moduleName: string): ModuleState => {
+    const module = getModule(moduleName);
+    if (!module) {
+      return 'no_license';
+    }
+    return computeModuleState(module);
+  }, [getModule]);
+
+  /**
+   * Check if a module is licensed (boolean)
+   *
+   * @param moduleName - Module name (case-insensitive matching)
+   * @returns true if licensed and accessible, false otherwise
+   */
+  const isLicensed = useCallback((moduleName: string): boolean => {
+    const moduleState = getModuleState(moduleName);
+    return moduleState === 'licensed';
+  }, [getModuleState]);
 
   /**
    * Fetch licenses when authenticated
    * Reset when logged out
    */
   useEffect(() => {
-    if (isAuthenticated && token) {
-      fetchLicenses();
+    if (isAuthenticated) {
+      // Get facility_id from user context if available
+      const userFacilityId = (user as any)?.facility_id;
+      fetchModules(userFacilityId);
     } else {
       dispatch({ type: 'RESET' });
     }
-  }, [isAuthenticated, token, fetchLicenses]);
+  }, [isAuthenticated, user, fetchModules]);
 
   // ============================================================================
   // CONTEXT VALUE
@@ -202,7 +259,10 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const value: LicenseContextType = {
     ...state,
     isLicensed,
+    getModuleState,
+    getModule,
     refreshLicenses,
+    setFacilityId,
   };
 
   return (
@@ -223,10 +283,17 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
  *
  * @example
  * ```tsx
- * const { isLicensed, licenses, loading, error } = useLicense();
+ * const { isLicensed, getModuleState, modules, loading, error } = useLicense();
  *
  * if (loading) return <Spinner />;
- * if (!isLicensed('RxAsset')) return <AccessDenied />;
+ *
+ * // Boolean check
+ * if (!isLicensed('rxasset')) return <AccessDenied />;
+ *
+ * // Detailed state for UI rendering
+ * const state = getModuleState('rxasset');
+ * if (state === 'maintenance') return <MaintenanceMessage />;
+ * if (state === 'expired') return <ExpiredMessage />;
  * ```
  *
  * Must be used within <LicenseProvider>

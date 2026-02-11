@@ -7,7 +7,7 @@
  * 
  * | Layer    | Source              | Controls              |
  * |----------|---------------------|-----------------------|
- * | License  | Backend /api/modules| Card visual (active/locked) |
+ * | License  | Backend /core-api/v1/modules| Card visual (active/locked) |
  * | Role     | requiredRole prop   | Navigation (toast if denied) |
  * 
  * Access Decision:
@@ -44,7 +44,54 @@ export type RequiredRole = 'admin' | 'director';
  * Lock Reason Type
  * Reasons why a module might be locked/inaccessible
  */
-export type LockReason = 'license' | 'role';
+export type LockReason = 'no_license' | 'expired' | 'suspended' | 'cancelled' | 'maintenance' | 'role';
+
+/**
+ * License Status Type
+ * Status of a user's license for a module
+ *
+ * @see MODULE_LICENSING_DATABASE_CHANGES.md for full details
+ */
+export type LicenseStatus = 'active' | 'expired' | 'suspended' | 'cancelled';
+
+/**
+ * License Type
+ * Type of license access
+ */
+export type LicenseType = 'Full' | 'ReadOnly';
+
+/**
+ * License Interface
+ * License information from the license_allocation table
+ */
+export interface License {
+  /** License ID */
+  license_id: number;
+
+  /** Type of license (Full or ReadOnly) */
+  license_type: LicenseType;
+
+  /** Current status of the license */
+  license_status: LicenseStatus;
+
+  /** Whether license is facility-specific (true) or org-wide (false) */
+  is_facility_specific: boolean;
+
+  /** License expiration date (ISO string) */
+  expires_at: string;
+}
+
+/**
+ * Module State Type
+ * Computed state for rendering module cards
+ */
+export type ModuleState =
+  | 'licensed'      // Active license, can access
+  | 'no_license'    // No license assigned
+  | 'expired'       // License expired
+  | 'suspended'     // License suspended
+  | 'cancelled'     // License cancelled
+  | 'maintenance';  // Module under maintenance (global)
 
 /**
  * Module Interface
@@ -86,8 +133,11 @@ export interface Module {
   /** Optional metadata */
   metadata?: ModuleMetadata;
 
-  /** Module status from API */
-  status?: 'active' | 'inactive' | 'maintenance'; 
+  /** Module status from API (global is_active flag) */
+  is_active?: boolean;
+
+  /** License information (from new API) */
+  license?: License | null;
 }
 
 /**
@@ -131,30 +181,36 @@ export const MODULE_COLORS: Record<string, string> = {
 export interface ModuleGridProps {
   /** Array of modules to display */
   modules: Module[];
-  
+
   /** Callback when a module is selected (fires for ALL cards, including locked) */
   onModuleClick: (module: Module, isLicensed: boolean, hasRoleAccess: boolean) => void;
-  
+
   /** Optional loading state */
   isLoading?: boolean;
-  
+
   /** Optional error message */
   error?: string | null;
-  
+
   /** Optional retry callback */
   onRetry?: () => void;
-  
+
   /** ID of last visited module */
   lastVisitedId?: string;
-  
+
   /** Whether to show quick stats on cards */
   showStats?: boolean;
-  
+
   /** Function to check if module is licensed */
   checkLicense?: (moduleName: string) => boolean;
-  
+
   /** Function to check if user has role access */
   checkRoleAccess?: (requiredRole: string) => boolean;
+
+  /** Function to get badge count for a module (e.g., pending users for RxAdmin) */
+  getBadgeCount?: (moduleName: string) => number;
+
+  /** Function to get detailed module state (maintenance, expired, etc.) */
+  getModuleState?: (moduleName: string) => ModuleState;
 }
 
 /**
@@ -188,12 +244,88 @@ export interface ModuleCardProps {
 export interface ModuleAccessResponse {
   /** Whether user has access to the module */
   hasAccess: boolean;
-  
+
   /** Module identifier */
   moduleId: string;
-  
+
   /** Reason for access denial (if applicable) */
   reason?: string;
+}
+
+/**
+ * API Module Response
+ * Response structure from GET /core-api/v1/modules endpoint (new format)
+ *
+ * @see Module_Landing_Todo.md for full API shape documentation
+ */
+export interface ApiModuleResponse {
+  /** Module ID from database */
+  module_id: number;
+
+  /** Module name (e.g., 'rxasset') */
+  module_name: string;
+
+  /** Display name (e.g., 'RxAsset') */
+  display_name: string;
+
+  /** Module description */
+  description: string;
+
+  /** Icon key for frontend lookup */
+  icon: string;
+
+  /** Color key for frontend lookup */
+  color: string;
+
+  /** Display order on landing page */
+  display_order: number;
+
+  /** Global active flag (false = maintenance for ALL clients) */
+  is_active: boolean;
+
+  /** User's license for this module (null if no license) */
+  license: License | null;
+}
+
+/**
+ * Modules API Response
+ * Response wrapper from GET /core-api/v1/modules endpoint
+ */
+export interface ModulesApiResponse {
+  modules: ApiModuleResponse[];
+}
+
+/**
+ * Get Module State
+ * Utility function to compute module state for rendering
+ *
+ * @param module - Module with license info
+ * @returns ModuleState for rendering
+ */
+export function getModuleState(module: { is_active?: boolean; license?: License | null }): ModuleState {
+  // 1. Check global maintenance
+  if (module.is_active === false) {
+    return 'maintenance';
+  }
+
+  // 2. No license
+  if (!module.license) {
+    return 'no_license';
+  }
+
+  // 3. Check license status
+  switch (module.license.license_status) {
+    case 'active':
+      return 'licensed';
+    case 'expired':
+      return 'expired';
+    case 'suspended':
+      return 'suspended';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'no_license';
+  }
 }
 
 /**
@@ -234,7 +366,7 @@ export interface UserInfo {
  *
  * FUTURE IMPLEMENTATION:
  * When backend stats API is ready:
- * 1. Add GET /api/modules/{name}/stats endpoint
+ * 1. Add GET /core-api/v1/modules/{name}/stats endpoint
  * 2. Create statsService.ts to fetch real data
  * 3. Pass stats via ModuleCard props or fetch in component
  *
@@ -258,25 +390,61 @@ export interface ModuleStats {
  * FUTURE IMPLEMENTATION:
  * When backend notification API is ready:
  * 1. Create notifications table in database
- * 2. Add GET /api/notifications endpoint
+ * 2. Add GET /core-api/v1/notifications endpoint
  * 3. Create notificationService.ts
  * 4. Implement real-time updates (polling or WebSocket)
  *
  * @see ModuleLanding.tsx notifications dropdown
+ * @see Module_Landing_Todo.md UI-2 section
  */
 export interface NotificationItem {
   /** Unique identifier */
   id: string | number;
 
-  /** Notification title */
-  title: string;
+  /** Notification type */
+  type: 'license_expiring' | 'license_expired' | 'system' | 'info';
 
-  /** Notification message/description */
+  /** Module name (for license notifications) */
+  module_name?: string;
+
+  /** Notification message */
   message: string;
 
-  /** Time ago string (e.g., "5m ago") */
-  time: string;
+  /** Severity level */
+  severity: 'info' | 'warning' | 'error';
+
+  /** Days remaining (for expiring licenses) */
+  days_remaining?: number;
+
+  /** When notification was created */
+  created_at: string;
 
   /** Whether notification is unread */
-  unread: boolean;
+  unread?: boolean;
 }
+
+/**
+ * Toast Messages
+ * Centralized toast message templates for module access denial
+ *
+ * @see Module_Landing_Todo.md for message spec
+ */
+export const TOAST_MESSAGES = {
+  no_license: (moduleName: string) =>
+    `License Required: Contact your administrator to request access to ${moduleName}.`,
+
+  expired: (moduleName: string) =>
+    `License Expired: Your ${moduleName} license has expired. Contact your administrator.`,
+
+  suspended: (moduleName: string) =>
+    `Access Suspended: Your access to ${moduleName} has been suspended. Contact your administrator.`,
+
+  cancelled: (moduleName: string) =>
+    `License Cancelled: Your ${moduleName} license has been cancelled. Contact your administrator.`,
+
+  maintenance: (moduleName: string) =>
+    `${moduleName} is currently under maintenance. Please try again later.`,
+
+  no_role: (moduleName: string) =>
+    `Access Denied: ${moduleName} requires admin privileges. Please contact your administrator.`,
+} as const;
