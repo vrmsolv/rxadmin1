@@ -5,8 +5,8 @@ License Service - Async SQLAlchemy
 Manages module licensing using the license_allocation table.
 
 Tables used (reflected):
-  - common.modules
-  - common.license_allocation
+  - auth.modules
+  - auth.license_allocation
 
 License Lookup Priority:
   1. User + Facility specific (user_id=X, facility_id=Y)
@@ -100,18 +100,18 @@ class LicenseService:
         if tbl is None:
             raise RuntimeError(
                 f"Missing reflected table '{key}'. "
-                f"Check ASSET_DB_SCHEMAS includes 'common' and init_db() ran successfully."
+                f"Check ASSET_DB_SCHEMAS includes 'auth' and init_db() ran successfully."
             )
         return tbl
 
     def _modules(self):
         if self._modules_table is None:
-            self._modules_table = self._require_table("common.modules")
+            self._modules_table = self._require_table("auth.modules")
         return self._modules_table
 
     def _license_allocation(self):
         if self._license_allocation_table is None:
-            self._license_allocation_table = self._require_table("common.license_allocation")
+            self._license_allocation_table = self._require_table("auth.license_allocation")
         return self._license_allocation_table
 
     # ---------- public API ----------

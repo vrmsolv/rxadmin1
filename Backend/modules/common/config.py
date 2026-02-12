@@ -220,7 +220,7 @@ OTP_MAX_LENGTH = 8
 #   OIDC_PROVIDER_{N}_CLIENT_ID       — OIDC client ID from the provider
 #   OIDC_PROVIDER_{N}_CLIENT_SECRET   — OIDC client secret
 #   OIDC_PROVIDER_{N}_DISCOVERY_URL   — /.well-known/openid-configuration URL
-#   OIDC_PROVIDER_{N}_TENANT_CLIENT_ID — Maps to common.clients.client_id
+#   OIDC_PROVIDER_{N}_TENANT_CLIENT_ID — Maps to auth.clients.client_id
 #   OIDC_PROVIDER_{N}_DISPLAY_NAME    — Button label on login page
 #
 OAUTH2_REDIRECT_URI = os.getenv("OAUTH2_REDIRECT_URI", "")

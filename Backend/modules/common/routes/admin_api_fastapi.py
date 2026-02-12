@@ -107,7 +107,7 @@ async def list_users(
             # Count total
             cur.execute(f"""
                 SELECT COUNT(*)
-                FROM common.users u
+                FROM auth.users u
                 {where_clause}
             """, params)
             total = cur.fetchone()[0]
@@ -119,8 +119,8 @@ async def list_users(
                        u.locked_until, u.sso_provider,
                        c.client_name,
                        r.role_name, r.role_id
-                FROM common.users u
-                LEFT JOIN common.clients c ON u.client_id = c.client_id
+                FROM auth.users u
+                LEFT JOIN auth.clients c ON u.client_id = c.client_id
                 LEFT JOIN asset.user_roles ur ON u.user_id = ur.user_id
                 LEFT JOIN asset.roles r ON ur.role_id = r.role_id
                 {where_clause}
@@ -178,8 +178,8 @@ async def get_user(
                        u.locked_until, u.sso_provider, u.mfa_enabled,
                        c.client_name,
                        r.role_name, r.role_id
-                FROM common.users u
-                LEFT JOIN common.clients c ON u.client_id = c.client_id
+                FROM auth.users u
+                LEFT JOIN auth.clients c ON u.client_id = c.client_id
                 LEFT JOIN asset.user_roles ur ON u.user_id = ur.user_id
                 LEFT JOIN asset.roles r ON ur.role_id = r.role_id
                 WHERE u.user_id = %s
@@ -243,7 +243,7 @@ async def update_user(
     try:
         with conn.cursor() as cur:
             cur.execute(f"""
-                UPDATE common.users
+                UPDATE auth.users
                 SET {', '.join(sets)}
                 WHERE user_id = %s
                 RETURNING user_id, email, is_active
@@ -279,7 +279,7 @@ async def unlock_user(
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                UPDATE common.users
+                UPDATE auth.users
                 SET failed_attempts = 0, locked_until = NULL, updated_dt = NOW()
                 WHERE user_id = %s
                 RETURNING user_id, email
@@ -310,7 +310,7 @@ async def admin_reset_password(
     conn = db.get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT email FROM common.users WHERE user_id = %s", (user_id,))
+            cur.execute("SELECT email FROM auth.users WHERE user_id = %s", (user_id,))
             row = cur.fetchone()
     finally:
         db.put_connection(conn)
@@ -410,7 +410,7 @@ async def assign_role(
     try:
         with conn.cursor() as cur:
             # Verify user exists
-            cur.execute("SELECT email FROM common.users WHERE user_id = %s", (user_id,))
+            cur.execute("SELECT email FROM auth.users WHERE user_id = %s", (user_id,))
             target = cur.fetchone()
             if not target:
                 raise HTTPException(status_code=404, detail={"success": False, "error": "User not found"})
@@ -492,7 +492,7 @@ async def list_modules(
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT module_id, module_name, display_name, description, is_active
-                FROM common.modules
+                FROM auth.modules
                 ORDER BY module_id
             """)
             rows = cur.fetchall()
@@ -530,9 +530,9 @@ async def list_licenses(
                        cm.auto_renew,
                        c.client_name,
                        m.display_name
-                FROM common.client_modules cm
-                LEFT JOIN common.clients c ON cm.client_id = c.client_id
-                LEFT JOIN common.modules m ON cm.module_name = m.module_name
+                FROM auth.client_modules cm
+                LEFT JOIN auth.clients c ON cm.client_id = c.client_id
+                LEFT JOIN auth.modules m ON cm.module_name = m.module_name
                 ORDER BY c.client_name, m.module_id
             """)
             rows = cur.fetchall()
@@ -571,7 +571,7 @@ async def create_license(
         with conn.cursor() as cur:
             # Check for duplicate
             cur.execute("""
-                SELECT client_module_id FROM common.client_modules
+                SELECT client_module_id FROM auth.client_modules
                 WHERE client_id = %s AND module_name = %s
             """, (payload.client_id, payload.module_name))
             if cur.fetchone():
@@ -581,7 +581,7 @@ async def create_license(
                 )
 
             cur.execute("""
-                INSERT INTO common.client_modules
+                INSERT INTO auth.client_modules
                     (client_id, module_name, licensed, license_startdate, license_enddate, auto_renew, updated_dt)
                 VALUES
                     (%s, %s, TRUE, %s, %s, %s, NOW())
@@ -644,7 +644,7 @@ async def update_license(
     try:
         with conn.cursor() as cur:
             cur.execute(f"""
-                UPDATE common.client_modules
+                UPDATE auth.client_modules
                 SET {', '.join(sets)}
                 WHERE client_module_id = %s
                 RETURNING client_module_id

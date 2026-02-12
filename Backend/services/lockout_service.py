@@ -92,7 +92,7 @@ def check_account_locked(
     """
     cursor.execute("""
         SELECT failed_attempts, locked_until
-        FROM common.users
+        FROM auth.users
         WHERE user_id = %s
     """, (user_id,))
 
@@ -144,7 +144,7 @@ def record_failed_attempt(
     """
     # Increment failed attempts
     cursor.execute("""
-        UPDATE common.users
+        UPDATE auth.users
         SET failed_attempts = COALESCE(failed_attempts, 0) + 1
         WHERE user_id = %s
         RETURNING failed_attempts
@@ -163,7 +163,7 @@ def record_failed_attempt(
         # Lock the account
         locked_until = utcnow() + timedelta(minutes=lock_minutes)
         cursor.execute("""
-            UPDATE common.users
+            UPDATE auth.users
             SET locked_until = %s
             WHERE user_id = %s
         """, (locked_until, user_id))
@@ -190,7 +190,7 @@ def reset_failed_attempts(
         cursor: Database cursor (psycopg2)
     """
     cursor.execute("""
-        UPDATE common.users
+        UPDATE auth.users
         SET failed_attempts = 0,
             locked_until = NULL
         WHERE user_id = %s

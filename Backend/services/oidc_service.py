@@ -47,7 +47,7 @@ class OidcProviderConfig:
     jwks_uri: str = ""
     scopes: list[str] = field(default_factory=lambda: ["openid", "email", "profile"])
     use_pkce: bool = True
-    tenant_client_id: int = 0  # Maps to common.clients.client_id
+    tenant_client_id: int = 0  # Maps to auth.clients.client_id
     display_name: str = ""
 
 

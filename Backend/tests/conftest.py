@@ -125,7 +125,7 @@ class MockCursor:
             email_param = str(params[0]).lower() if params[0] else ""
 
             # Login query - get user info
-            if "from common.users" in query_lower and "email" in query_lower:
+            if "from auth.users" in query_lower and "email" in query_lower:
                 if email_param == TEST_USER["email"]:
                     # Return: user_id, client_id, auth_method, mfa_enabled
                     if "password_changed_at" in query_lower:
@@ -153,7 +153,7 @@ class MockCursor:
                     self._fetchone_result = None
 
             # Session queries
-            elif "from common.sessions" in query_lower:
+            elif "from auth.sessions" in query_lower:
                 # For session checks, return that session exists
                 self._fetchone_result = (1,)
 

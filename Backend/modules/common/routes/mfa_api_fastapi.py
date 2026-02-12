@@ -84,7 +84,7 @@ async def enroll(request: Request):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT mfa_totp_secret, COALESCE(mfa_enabled,false)
-                FROM common.users
+                FROM auth.users
                 WHERE lower(email)=%s
                 LIMIT 1
             """, (email,))
@@ -109,7 +109,7 @@ async def enroll(request: Request):
             if not existing_secret:
                 secret = _totp_new_secret()
                 cur.execute("""
-                    UPDATE common.users
+                    UPDATE auth.users
                     SET mfa_totp_secret=%s, updated_by=%s
                     WHERE lower(email)=%s
                 """, (secret, email, email))
@@ -155,7 +155,7 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT client_id, mfa_totp_secret
-                FROM common.users
+                FROM auth.users
                 WHERE lower(email)=%s
                 LIMIT 1
             """, (email,))
@@ -171,7 +171,7 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
                 raise HTTPException(status_code=401, detail={"success": False, "error": "bad_code"})
 
             cur.execute("""
-                UPDATE common.users
+                UPDATE auth.users
                 SET mfa_enabled=true, updated_by=%s
                 WHERE lower(email)=%s
             """, (email, email))
@@ -206,7 +206,7 @@ async def enroll_verify(payload: CodeIn, request: Request, response: Response):
 async def send_code(request: Request):
     """
     Requires cookie pending_user_email.
-    Sends 5-min OTP via common.email_otp using user_service.create_email_otp()
+    Sends 5-min OTP via auth.email_otp using user_service.create_email_otp()
     (matches MFA pending session duration)
     """
     user_service = get_user_service(request)
@@ -249,7 +249,7 @@ async def verify(payload: CodeIn, request: Request, response: Response):
             with conn.cursor() as cur:
                 cur.execute("""
                     SELECT client_id, COALESCE(mfa_enabled,false), mfa_totp_secret
-                    FROM common.users
+                    FROM auth.users
                     WHERE lower(email)=%s
                     LIMIT 1
                 """, (email,))
@@ -273,7 +273,7 @@ async def verify(payload: CodeIn, request: Request, response: Response):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT client_id
-                FROM common.users
+                FROM auth.users
                 WHERE lower(email)=%s
                 LIMIT 1
             """, (email,))

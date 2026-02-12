@@ -103,7 +103,7 @@ const LicenseManagement: React.FC<Props> = ({ toast }) => {
     ).values()
   );
 
-  // Get module names from licenses (since common.modules may be empty)
+  // Get module names from licenses (since auth.modules may be empty)
   const moduleNames = Array.from(
     new Set(licenses.map((l) => l.module_name))
   ).sort();

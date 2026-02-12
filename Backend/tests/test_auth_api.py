@@ -344,7 +344,7 @@ class TestTokenRefresh:
 #
 #     @pytest.mark.integration
 #     def test_logout_deletes_session_from_db(self, client, db_connection):
-#         """Logout should delete session from common.sessions table."""
+#         """Logout should delete session from auth.sessions table."""
 #         # 1. Login to create session
 #         # 2. Verify session exists in DB
 #         # 3. Logout

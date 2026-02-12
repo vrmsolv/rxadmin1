@@ -102,7 +102,7 @@ async def list_providers(
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT client_id FROM common.clients WHERE client_code = %s LIMIT 1",
+                    "SELECT client_id FROM auth.clients WHERE client_code = %s LIMIT 1",
                     (client_code,),
                 )
                 row = cur.fetchone()
@@ -188,7 +188,7 @@ async def oauth2_callback(
         2. Exchange the authorization code for tokens (with PKCE verifier).
         3. Validate the ID token (RS256 signature + nonce).
         4. Extract the user's email from the ID token or userinfo endpoint.
-        5. JIT provision the user in ``common.users`` if first login.
+        5. JIT provision the user in ``auth.users`` if first login.
         6. Issue our internal JWT session (skip MFA for OAuth users).
         7. Set the ``token`` HttpOnly cookie and redirect to ``/modules``.
 
@@ -367,7 +367,7 @@ def _resolve_sso_user(
             cur.execute(
                 """
                 SELECT user_id, client_id, email, auth_method, is_active
-                FROM common.users
+                FROM auth.users
                 WHERE lower(email) = %s
                 LIMIT 1
                 """,
@@ -385,7 +385,7 @@ def _resolve_sso_user(
                 # Active user — update SSO fields if not already set
                 cur.execute(
                     """
-                    UPDATE common.users
+                    UPDATE auth.users
                     SET sso_provider = COALESCE(sso_provider, %s),
                         sso_provider_id = COALESCE(sso_provider_id, %s),
                         auth_method = CASE
@@ -408,7 +408,7 @@ def _resolve_sso_user(
             # New user — create as inactive (pending admin approval)
             cur.execute(
                 """
-                INSERT INTO common.users
+                INSERT INTO auth.users
                     (email, client_id, auth_method, sso_provider, sso_provider_id,
                      is_active, mfa_enabled, updated_by)
                 VALUES (%s, %s, 'oauth2', %s, %s, FALSE, FALSE, %s)

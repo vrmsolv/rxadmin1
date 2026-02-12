@@ -69,7 +69,7 @@ export interface UserRoleAssignment {
 // License Management
 // ===========================
 
-/** Module definition from common.modules */
+/** Module definition from auth.modules */
 export interface AdminModule {
   module_id: number;
   module_name: string;

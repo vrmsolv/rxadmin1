@@ -89,7 +89,7 @@ class UserService:
                 with conn.cursor() as cur:
                     cur.execute("""
                         SELECT DISTINCT client_id, client_name
-                        FROM common.clients
+                        FROM auth.clients
                         ORDER BY client_id
                     """)
                     rows = cur.fetchall()
@@ -124,9 +124,9 @@ class UserService:
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # Upsert client + invite metadata on common.clients table
+                # Upsert client + invite metadata on auth.clients table
                 cur.execute("""
-                    INSERT INTO common.clients (client_id, client_name, contact_email, temp_pw_hash, invite_expires_at)
+                    INSERT INTO auth.clients (client_id, client_name, contact_email, temp_pw_hash, invite_expires_at)
                     VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT (client_id) DO UPDATE
                     SET client_name = EXCLUDED.client_name,
@@ -184,7 +184,7 @@ class UserService:
         try:
             with conn.cursor() as cur:
                 # map email -> user_id
-                cur.execute("SELECT user_id FROM common.users WHERE lower(email)=%s", (email_l,))
+                cur.execute("SELECT user_id FROM auth.users WHERE lower(email)=%s", (email_l,))
                 row = cur.fetchone()
                 if not row:
                     return {"success": False, "error": "unknown_user"}
@@ -193,7 +193,7 @@ class UserService:
                 # throttle (60s since last_sent_dt)
                 cur.execute("""
                     SELECT last_sent_dt
-                    FROM common.email_otp
+                    FROM auth.email_otp
                     WHERE user_id=%s
                     ORDER BY otp_id DESC
                     LIMIT 1
@@ -203,9 +203,9 @@ class UserService:
                     return {"success": False, "error": "too_soon"}
 
                 # keep one row per user: delete old then insert new
-                cur.execute("DELETE FROM common.email_otp WHERE user_id=%s", (user_id,))
+                cur.execute("DELETE FROM auth.email_otp WHERE user_id=%s", (user_id,))
                 cur.execute("""
-                    INSERT INTO common.email_otp
+                    INSERT INTO auth.email_otp
                         (user_id, code_hash, expires_dt, attempts, last_sent_dt, updated_dt)
                     VALUES (%s, %s, %s, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 """, (user_id, code_hash, expires_dt))
@@ -239,7 +239,7 @@ class UserService:
         try:
             with conn.cursor() as cur:
                 # map email -> user_id
-                cur.execute("SELECT user_id FROM common.users WHERE lower(email)=%s", (email_l,))
+                cur.execute("SELECT user_id FROM auth.users WHERE lower(email)=%s", (email_l,))
                 r = cur.fetchone()
                 if not r:
                     return {"success": False, "error": "unknown_user"}
@@ -248,7 +248,7 @@ class UserService:
                 # fetch latest OTP row
                 cur.execute("""
                     SELECT code_hash, expires_dt, attempts
-                    FROM common.email_otp
+                    FROM auth.email_otp
                     WHERE user_id=%s
                     ORDER BY otp_id DESC
                     LIMIT 1
@@ -261,14 +261,14 @@ class UserService:
 
                 # expiry (all naive UTC)
                 if now_utc_naive > expires_dt:
-                    cur.execute("DELETE FROM common.email_otp WHERE user_id=%s", (user_id,))
+                    cur.execute("DELETE FROM auth.email_otp WHERE user_id=%s", (user_id,))
                     conn.commit()
                     return {"success": False, "error": "expired"}
 
                 # compare using bcrypt
                 if not bcrypt.checkpw(code.encode("utf-8"), db_hash.encode("utf-8")):
                     cur.execute("""
-                        UPDATE common.email_otp
+                        UPDATE auth.email_otp
                         SET attempts = attempts + 1, updated_dt = CURRENT_TIMESTAMP
                         WHERE user_id=%s
                     """, (user_id,))
@@ -276,7 +276,7 @@ class UserService:
                     return {"success": False, "error": "bad_code"}
 
                 # success → consume OTP
-                cur.execute("DELETE FROM common.email_otp WHERE user_id=%s", (user_id,))
+                cur.execute("DELETE FROM auth.email_otp WHERE user_id=%s", (user_id,))
                 conn.commit()
                 return {"success": True}
         finally:
@@ -297,10 +297,10 @@ class UserService:
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # map email -> user_id (new schema lives in common.users)
+                # map email -> user_id (new schema lives in auth.users)
                 cur.execute("""
                     SELECT user_id
-                    FROM common.users
+                    FROM auth.users
                     WHERE lower(email) = %s
                     LIMIT 1
                 """, (u_email,))
@@ -348,10 +348,10 @@ class UserService:
             if isinstance(token, bytes):
                 token = token.decode("utf-8")
 
-            # write to common.sessions (new schema/columns)
+            # write to auth.sessions (new schema/columns)
             with conn.cursor() as cur:
                 cur.execute("""
-                    INSERT INTO common.sessions
+                    INSERT INTO auth.sessions
                         (user_id, session_token, last_login, last_seen_dt, expires_dt, updated_dt)
                     VALUES
                         (%s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, %s, CURRENT_TIMESTAMP)
@@ -379,9 +379,9 @@ class UserService:
 
         - Validates JWT (must have action='complete_setup').
         - Validates that the client invite is still active and email matches.
-        - Inserts user into `common.users` with bcrypt hash.
+        - Inserts user into `auth.users` with bcrypt hash.
         - Assigns admin role (first user for this client, invited by superadmin).
-        - Clears invite metadata on `common.clients`.
+        - Clears invite metadata on `auth.clients`.
         - Returns the created user payload.
         """
         # Basic input checks
@@ -412,7 +412,7 @@ class UserService:
                 # 1) Validate invite still active and matches email
                 cur.execute("""
                     SELECT contact_email, temp_pw_hash, invite_expires_at
-                    FROM common.clients
+                    FROM auth.clients
                     WHERE client_id = %s
                 """, (client_id,))
                 row = cur.fetchone()
@@ -426,11 +426,11 @@ class UserService:
                 if not invite_expires_at or invite_expires_at < now.replace(tzinfo=None):
                     return {"success": False, "error": "Invite has expired"}
 
-                # 2) Insert user into common.users
+                # 2) Insert user into auth.users
                 hashed = bcrypt.hashpw(new_password.strip().encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
                 cur.execute(
                     """
-                    INSERT INTO common.users (email, client_id, password_hash, is_active, mfa_enabled, updated_by)
+                    INSERT INTO auth.users (email, client_id, password_hash, is_active, mfa_enabled, updated_by)
                     VALUES (%s, %s, %s, TRUE, FALSE, %s)
                     RETURNING user_id
                     """,
@@ -459,7 +459,7 @@ class UserService:
 
                 # 4) Invalidate invite
                 cur.execute("""
-                    UPDATE common.clients
+                    UPDATE auth.clients
                     SET temp_pw_hash = NULL,
                         invite_expires_at = NULL
                     WHERE client_id = %s
@@ -503,7 +503,7 @@ class UserService:
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 # 1) user lookup
-                cur.execute("SELECT user_id, email FROM common.users WHERE lower(email) = %s", (email,))
+                cur.execute("SELECT user_id, email FROM auth.users WHERE lower(email) = %s", (email,))
                 user = cur.fetchone()
                 if not user:
                     return {"ok": False, "found": False, "message": "Email not found. Please sign up."}
@@ -513,7 +513,7 @@ class UserService:
                 cutoff_time = now - dt.timedelta(minutes=RESET_REQ_LIMIT_WINDOW_MIN)
                 cur.execute("""
                     SELECT created_dt
-                    FROM common.password_reset
+                    FROM auth.password_reset
                     WHERE user_id = %s
                     AND created_dt > %s
                     ORDER BY created_dt ASC
@@ -543,7 +543,7 @@ class UserService:
                 expires_at = (_utcnow() + dt.timedelta(minutes=RESET_TOKEN_TTL_MIN)).replace(tzinfo=None)
 
                 cur.execute("""
-                    INSERT INTO common.password_reset (user_id, token_hash, expires_dt)
+                    INSERT INTO auth.password_reset (user_id, token_hash, expires_dt)
                     VALUES (%s, %s, %s)
                     RETURNING reset_id
                 """, (user["user_id"], token_hash, expires_at))
@@ -607,7 +607,7 @@ class UserService:
                 # 1) find token row
                 cur.execute("""
                     SELECT reset_id, user_id, expires_dt, used_dt
-                    FROM common.password_reset
+                    FROM auth.password_reset
                     WHERE token_hash = %s
                     LIMIT 1
                 """, (token_hash,))
@@ -625,7 +625,7 @@ class UserService:
 
                 # 3) get user email and current password hash for audit trail
                 cur.execute("""
-                    SELECT email, password_hash FROM common.users WHERE user_id = %s
+                    SELECT email, password_hash FROM auth.users WHERE user_id = %s
                 """, (row["user_id"],))
                 user_row = cur.fetchone()
                 user_email = user_row["email"] if user_row else None
@@ -644,7 +644,7 @@ class UserService:
                 # Also clear any account lockout (user proved identity via email)
                 hashed = bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
                 cur.execute("""
-                    UPDATE common.users
+                    UPDATE auth.users
                     SET password_hash = %s,
                         password_set_dt = now(),
                         password_changed_at = now(),
@@ -657,7 +657,7 @@ class UserService:
                 # 7) consume this token + all other outstanding tokens for the user
                 # (includes both 'forgot' and 'expired' token types)
                 cur.execute("""
-                    UPDATE common.password_reset
+                    UPDATE auth.password_reset
                     SET used_dt = now()
                     WHERE user_id = %s AND used_dt IS NULL
                 """, (row["user_id"],))
@@ -692,7 +692,7 @@ This is an automated security notification.
 
     async def register_user(self, email: str, client_id: int | str, password: str) -> dict:
         """
-        Create a user in common.users.
+        Create a user in auth.users.
         Accepts client_id as int or client_code as string - both are verified against database.
         Role assignment is handled separately by module-specific admin actions.
         Returns {"success": True} or {"success": False, "error": "..."}.
@@ -717,21 +717,21 @@ This is an automated security notification.
                 # Try to parse as int first (handles both int and numeric string like "1")
                 try:
                     client_id_int = int(client_id)
-                    cur.execute("SELECT client_id FROM common.clients WHERE client_id = %s", (client_id_int,))
+                    cur.execute("SELECT client_id FROM auth.clients WHERE client_id = %s", (client_id_int,))
                 except (ValueError, TypeError):
                     # Not an int - treat as client_code string
                     client_code = str(client_id).strip()
-                    cur.execute("SELECT client_id FROM common.clients WHERE client_code = %s", (client_code,))
+                    cur.execute("SELECT client_id FROM auth.clients WHERE client_code = %s", (client_code,))
 
                 row = cur.fetchone()
                 if not row:
                     return {"success": False, "error": f"client_not_found:{client_id}"}
                 client_id_int = row[0]  # Get verified client_id from database
 
-                # 2) Insert user into common.users (email unique)
+                # 2) Insert user into auth.users (email unique)
                 cur.execute(
                     """
-                    INSERT INTO common.users (client_id, email, password_hash, is_active, mfa_enabled, updated_by, password_changed_at)
+                    INSERT INTO auth.users (client_id, email, password_hash, is_active, mfa_enabled, updated_by, password_changed_at)
                     VALUES (%s, %s, %s, TRUE, FALSE, %s, NOW())
                     ON CONFLICT (email) DO NOTHING
                     RETURNING user_id
@@ -769,7 +769,7 @@ This is an automated security notification.
             with conn.cursor() as cur:
                 cur.execute("""
                     SELECT user_id, client_id, email, password_hash, auth_method, is_active
-                    FROM common.users
+                    FROM auth.users
                     WHERE lower(email) = %s
                     LIMIT 1
                 """, (e,))
@@ -861,7 +861,7 @@ This is an automated security notification.
                     u.email,
                     COALESCE(r.role_name, 'Technician') AS role_name,
                     u.client_id
-                    FROM common.users u
+                    FROM auth.users u
                     LEFT JOIN asset.user_roles ur ON ur.user_id = u.user_id
                     LEFT JOIN asset.roles r       ON r.role_id = ur.role_id
                     WHERE lower(u.email) = lower(%s)
@@ -876,7 +876,7 @@ This is an automated security notification.
                    
                 cur.execute("""
                             SELECT client_code
-                            FROM common.clients
+                            FROM auth.clients
                             WHERE client_id = %s
                             LIMIT 1 
                             """, (client_id,))
@@ -894,7 +894,7 @@ This is an automated security notification.
                         COALESCE(mf.can_asset_add, false),
                         COALESCE(mf.can_asset_approve, false)
                     FROM legacy.manager_facilities mf
-                    LEFT JOIN common.facility f
+                    LEFT JOIN auth.facility f
                         ON lower(f.facility_code) = lower(NULLIF(TRIM(mf.facility_id), ''))
                     WHERE lower(mf.email) = lower(%s)
                 """, (email_,))

@@ -213,7 +213,7 @@ async def login(payload: LoginIn, request: Request, response: Response):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT user_id, client_id, mfa_enabled
-                FROM common.users
+                FROM auth.users
                 WHERE lower(email) = %s AND is_active = TRUE
                 LIMIT 1
             """, (email,))
@@ -301,7 +301,7 @@ async def login(payload: LoginIn, request: Request, response: Response):
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT user_id, client_id, mfa_enabled, password_changed_at
-                FROM common.users
+                FROM auth.users
                 WHERE lower(email) = %s
                 LIMIT 1
             """, (email,))
@@ -336,7 +336,7 @@ async def login(payload: LoginIn, request: Request, response: Response):
         try:
             with conn.cursor() as cur:
                 cur.execute("""
-                    INSERT INTO common.password_reset
+                    INSERT INTO auth.password_reset
                     (user_id, token_hash, expires_dt, token_type)
                     VALUES (%s, %s, NOW() + INTERVAL '%s minutes', 'expired')
                 """, (local_user_id, token_hash, PASSWORD_CHANGE_TOKEN_TTL_MIN))
@@ -398,7 +398,7 @@ async def logout(request: Request, response: Response):
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "DELETE FROM common.sessions WHERE session_token = %s",
+                    "DELETE FROM auth.sessions WHERE session_token = %s",
                     (token,)
                 )
             conn.commit()
@@ -572,8 +572,8 @@ async def change_password(payload: ChangePasswordIn, request: Request):
                 # Get user_id from valid (non-expired, non-used) token
                 cur.execute("""
                     SELECT pr.reset_id, pr.user_id, u.email
-                    FROM common.password_reset pr
-                    JOIN common.users u ON pr.user_id = u.user_id
+                    FROM auth.password_reset pr
+                    JOIN auth.users u ON pr.user_id = u.user_id
                     WHERE pr.token_hash = %s
                       AND pr.expires_dt > NOW()
                       AND pr.used_dt IS NULL
@@ -597,7 +597,7 @@ async def change_password(payload: ChangePasswordIn, request: Request):
 
                 # Get current password hash to save to history
                 cur.execute("""
-                    SELECT password_hash FROM common.users WHERE user_id = %s
+                    SELECT password_hash FROM auth.users WHERE user_id = %s
                 """, (user_id,))
                 hash_row = cur.fetchone()
                 if hash_row and hash_row[0]:
@@ -608,7 +608,7 @@ async def change_password(payload: ChangePasswordIn, request: Request):
                 password_hash = hash_password(new_password)
 
                 cur.execute("""
-                    UPDATE common.users
+                    UPDATE auth.users
                     SET password_hash = %s,
                         password_changed_at = NOW(),
                         updated_dt = NOW(),
@@ -619,7 +619,7 @@ async def change_password(payload: ChangePasswordIn, request: Request):
 
                 # Mark token as used (and any other tokens for this user)
                 cur.execute("""
-                    UPDATE common.password_reset
+                    UPDATE auth.password_reset
                     SET used_dt = NOW()
                     WHERE user_id = %s AND used_dt IS NULL
                 """, (user_id,))
@@ -671,7 +671,7 @@ This is an automated security notification.
             with conn.cursor() as cur:
                 # Get user_id and current password hash
                 cur.execute("""
-                    SELECT user_id, password_hash FROM common.users WHERE email = %s
+                    SELECT user_id, password_hash FROM auth.users WHERE email = %s
                 """, (email,))
                 row = cur.fetchone()
 
@@ -707,7 +707,7 @@ This is an automated security notification.
                 password_hash = hash_password(new_password)
 
                 cur.execute("""
-                    UPDATE common.users
+                    UPDATE auth.users
                     SET password_hash = %s,
                         password_changed_at = NOW(),
                         updated_dt = NOW(),
@@ -775,7 +775,7 @@ async def refresh_token(request: Request, response: Response, user: dict = Depen
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT 1 FROM common.sessions WHERE session_token = %s",
+                    "SELECT 1 FROM auth.sessions WHERE session_token = %s",
                     (current_token,)
                 )
                 session_exists = cur.fetchone()
@@ -789,7 +789,7 @@ async def refresh_token(request: Request, response: Response, user: dict = Depen
 
                 # Delete old session (new one will be created by issue_internal_session)
                 cur.execute(
-                    "DELETE FROM common.sessions WHERE session_token = %s",
+                    "DELETE FROM auth.sessions WHERE session_token = %s",
                     (current_token,)
                 )
             conn.commit()

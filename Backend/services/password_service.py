@@ -131,7 +131,7 @@ def get_password_expiry_date(password_changed_at: Optional[datetime]) -> Optiona
 # =============================================================================
 # Password History
 # =============================================================================
-# Uses existing common.password_history table to prevent password reuse.
+# Uses existing auth.password_history table to prevent password reuse.
 #
 # Implementation: Option A - Keep All History
 # - All password hashes are stored indefinitely
@@ -170,7 +170,7 @@ def check_password_history(
     # Get last N password hashes for this user
     cursor.execute("""
         SELECT password_hash
-        FROM common.password_history
+        FROM auth.password_history
         WHERE user_id = %s
         ORDER BY set_dt DESC
         LIMIT %s
@@ -221,7 +221,7 @@ def save_password_to_history(
         >>> cursor.execute("UPDATE users SET password_hash = %s ...", (new_hash,))
     """
     cursor.execute("""
-        INSERT INTO common.password_history (user_id, password_hash, set_dt, updated_by)
+        INSERT INTO auth.password_history (user_id, password_hash, set_dt, updated_by)
         VALUES (%s, %s, NOW(), %s)
     """, (user_id, password_hash, updated_by))
 
