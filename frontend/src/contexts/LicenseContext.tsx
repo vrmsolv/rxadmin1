@@ -244,9 +244,13 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
    */
   useEffect(() => {
     if (isAuthenticated) {
-      // Get facility_id from user context if available
-      const userFacilityId = (user as any)?.facility_id;
-      fetchModules(userFacilityId);
+      // Get facility_id from user context and convert to number
+      const userFacilityId = user?.facility_id 
+        ? parseInt(user.facility_id, 10) 
+        : undefined;
+      
+      // Only pass if it's a valid number
+      fetchModules(userFacilityId && !isNaN(userFacilityId) ? userFacilityId : undefined);
     } else {
       dispatch({ type: 'RESET' });
     }

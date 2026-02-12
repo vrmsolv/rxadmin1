@@ -154,6 +154,7 @@ const ModuleLanding: React.FC = () => {
     hasModuleRoleAccess: boolean
   ) => {
     // Get detailed module state for specific toast messages
+    // Use module.id (module_name) not module.name (display_name)
     const moduleState = getModuleState(module.id);
 
     // Check module state and show appropriate toast
@@ -193,8 +194,9 @@ const ModuleLanding: React.FC = () => {
    */
   const sortedModules = useMemo(() => {
     return [...modules].sort((a, b) => {
-      const aLicensed = licenseLoading ? true : isLicensed(a.name);
-      const bLicensed = licenseLoading ? true : isLicensed(b.name);
+      // Use module.id (module_name) not module.name (display_name)
+      const aLicensed = licenseLoading ? true : isLicensed(a.id);
+      const bLicensed = licenseLoading ? true : isLicensed(b.id);
       
       // Licensed modules first
       if (aLicensed && !bLicensed) return -1;
@@ -501,7 +503,7 @@ const ModuleLanding: React.FC = () => {
           onRetry={refetch}
           lastVisitedId={lastVisitedId || undefined}
           showStats={showStats}
-          checkLicense={(moduleName) => licenseLoading ? true : isLicensed(moduleName)}
+          checkLicense={(moduleId) => licenseLoading ? true : isLicensed(moduleId)}
           checkRoleAccess={hasRoleAccess}
           getModuleState={getModuleState}
         />

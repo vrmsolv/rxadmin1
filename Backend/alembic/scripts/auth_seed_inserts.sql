@@ -43,6 +43,18 @@ ON CONFLICT ("client_module_id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('auth.client_modules', 'client_module_id'), (SELECT COALESCE(MAX(client_module_id), 1) FROM auth."client_modules"), true);
 
 -- =====================
+-- modules
+-- =====================
+INSERT INTO auth."modules" ("module_id", "module_name", "display_name", "description", "is_active", "icon", "color", "display_order")
+VALUES
+  (1, 'RxAdmin', 'Rx Admin', 'User and client administration module', TRUE, 'users', 'blue', 10),
+  (2, 'RxAsset', 'Rx Asset', 'Asset tracking and management', TRUE, 'box', 'green', 20),
+  (3, 'RxCatalog', 'Rx Catalog', 'Product catalog management', TRUE, 'book', 'purple', 30),
+  (4, 'RxPlan', 'Rx Plan', 'Planning and scheduling', TRUE, 'calendar', 'orange', 40)
+ON CONFLICT ("module_id") DO NOTHING;
+SELECT setval(pg_get_serial_sequence('auth.modules', 'module_id'), (SELECT COALESCE(MAX(module_id), 1) FROM auth."modules"), true);
+
+-- =====================
 -- users
 -- =====================
 INSERT INTO auth."users" ("user_id", "client_id", "email", "password_hash", "password_set_dt", "is_active", "mfa_enabled", "mfa_totp_secret", "updated_by", "created_dt", "updated_dt", "failed_attempts", "locked_until", "password_changed_at")
@@ -81,6 +93,54 @@ VALUES
   (142, 1, 'sdeekollu@masstcs.com', '$2a$12$zK17GLDstbCfbeSuu4gzxebhYeap.i/QdvgMNxu.NR5yWEUe5dFoG', '2026-01-08 16:13:45.946686', TRUE, FALSE, NULL, NULL, '2026-01-08 16:13:46', '2026-01-08 16:13:46', 0, NULL, '2026-02-03 14:23:59')
 ON CONFLICT ("user_id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('auth.users', 'user_id'), (SELECT COALESCE(MAX(user_id), 1) FROM auth."users"), true);
+
+-- =====================
+-- license_allocation
+-- =====================
+-- Mass TCS (client_id=1) licenses for director@masstcs.com (user_id=1)
+INSERT INTO auth."license_allocation" ("license_id", "client_id", "module_id", "license_code", "license_type", "facility_id", "user_id", "license_start_date", "license_end_date", "license_status", "updated_by")
+VALUES
+  -- Director - Full access to all modules, org-wide (no facility_id - works across all facilities)
+  (1, 1, 1, 'FAP-1-1-1', 'Full', NULL, 1, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (2, 1, 2, 'FAP-1-2-1', 'Full', NULL, 1, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (3, 1, 3, 'FAP-1-3-1', 'Full', NULL, 1, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (4, 1, 4, 'FAP-1-4-1', 'Full', NULL, 1, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Manager HQ (user_id=2) - Full access to modules at HQ facility
+  (5, 1, 1, 'FAP-1-1-2', 'Full', 1, 2, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (6, 1, 2, 'FAP-1-2-2', 'Full', 1, 2, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (7, 1, 4, 'FAP-1-4-2', 'Full', 1, 2, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Manager MPEAST (user_id=3) - Full access at MPEAST facility
+  (8, 1, 1, 'FAP-1-1-3', 'Full', 2, 3, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (9, 1, 2, 'FAP-1-2-3', 'Full', 2, 3, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (10, 1, 4, 'FAP-1-4-3', 'Full', 2, 3, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Technician MPEAST (user_id=4) - ReadOnly access at MPEAST
+  (11, 1, 2, 'ROP-1-2-4', 'ReadOnly', 2, 4, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (12, 1, 4, 'ROP-1-4-4', 'ReadOnly', 2, 4, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Technician HQ (user_id=5) - ReadOnly access at HQ
+  (13, 1, 2, 'ROP-1-2-5', 'ReadOnly', 1, 5, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  (14, 1, 4, 'ROP-1-4-5', 'ReadOnly', 1, 5, '2025-10-01', '2026-12-31', 'active', 'seed'),
+  
+  -- UMMS (client_id=2) licenses for director@umms.com (user_id=6)
+  (15, 2, 2, 'FAP-2-2-6', 'Full', NULL, 6, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  (16, 2, 4, 'FAP-2-4-6', 'Full', NULL, 6, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Manager NDH (user_id=7)
+  (17, 2, 2, 'FAP-2-2-7', 'Full', 4, 7, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  (18, 2, 4, 'FAP-2-4-7', 'Full', 4, 7, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Manager Sharon (user_id=8)
+  (19, 2, 2, 'FAP-2-2-8', 'Full', 3, 8, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  (20, 2, 4, 'FAP-2-4-8', 'Full', 3, 8, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  
+  -- Admin client (client_id=3) for rks150203@gmail.com (user_id=11)
+  (21, 3, 1, 'FAP-3-1-11', 'Full', NULL, 11, '2025-11-01', '2026-12-31', 'active', 'seed'),
+  (22, 3, 2, 'FAP-3-2-11', 'Full', NULL, 11, '2025-11-01', '2026-12-31', 'active', 'seed')
+ON CONFLICT ("license_id") DO NOTHING;
+SELECT setval(pg_get_serial_sequence('auth.license_allocation', 'license_id'), (SELECT COALESCE(MAX(license_id), 1) FROM auth."license_allocation"), true);
 
 -- =====================
 -- password_reset

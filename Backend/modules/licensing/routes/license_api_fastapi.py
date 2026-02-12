@@ -12,6 +12,7 @@ from Backend.modules.common.auth.deps import get_current_user
 from ..schemas.license_schemas import (
     ModulesResponse,
     ModulesApiResponse,
+    ModulesApiResponseData,
     ModuleSchema,
     LicenseSchema,
     ModuleCheckResponse,
@@ -99,7 +100,10 @@ async def list_modules(
             license=license_schema,
         ))
 
-    return ModulesApiResponse(modules=module_schemas)
+    response = ModulesApiResponse(
+        data=ModulesApiResponseData(modules=module_schemas)
+    )
+    return response
 
 
 @router.get("/modules/legacy", response_model=ModulesResponse)

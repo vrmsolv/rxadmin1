@@ -125,7 +125,6 @@ class LicenseService {
       }
 
       if (!modules) {
-        console.warn('[LicenseService] Invalid response format:', response);
         return {
           success: false,
           error: 'Invalid response from server',

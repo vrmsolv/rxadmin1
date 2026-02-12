@@ -42,10 +42,15 @@ class ModuleSchema(BaseModel):
 
 # ---------- API Response Models ----------
 
+class ModulesApiResponseData(BaseModel):
+    """Data payload for modules response."""
+    modules: List[ModuleSchema]
+
+
 class ModulesApiResponse(BaseModel):
     """Response for GET /api/modules (new format)."""
     success: bool = True
-    modules: List[ModuleSchema]
+    data: ModulesApiResponseData
 
 
 class ModulesResponse(BaseModel):

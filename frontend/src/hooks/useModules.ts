@@ -113,14 +113,41 @@ interface UseModulesReturn {
 }
 
 // ============================================================================
-// HELPER FUNCTIONS
+// COLOR PALETTE - Soft gradient backgrounds
 // ============================================================================
+
+/**
+ * Map solid colors to soft gradient backgrounds for modern aesthetic (5% stronger tone)
+ */
+const GRADIENT_COLORS: Record<string, string> = {
+  blue: 'linear-gradient(135deg, #E0EFFE 0%, #BFD7FE 100%)',
+  green: 'linear-gradient(135deg, #ECFDF5 0%, #b7f9df 100%)',
+  purple: 'linear-gradient(135deg, #FAF0FE 0%, #F1D8F8 100%)',
+  orange: 'linear-gradient(135deg, #FFF5E8 0%, #FFE4CC 100%)',
+  red: 'linear-gradient(135deg, #FEE8E8 0%, #FCCCCF 100%)',
+  yellow: 'linear-gradient(135deg, #FFF9DF 0%, #FFE9B5 100%)',
+  indigo: 'linear-gradient(135deg, #E7EDFF 0%, #D0D9FF 100%)',
+  pink: 'linear-gradient(135deg, #FDE5F1 0%, #FDD0E5 100%)',
+  teal: 'linear-gradient(135deg, #E8F9F7 0%, #C0F1E8 100%)',
+};
 
 /**
  * Map icon key from API to frontend icon type
  */
 function mapIconKey(apiIcon: string): Module['icon'] {
   const iconMap: Record<string, Module['icon']> = {
+    // Lucide icon names from API
+    users: 'admin',
+    box: 'asset',
+    book: 'catalog',
+    calendar: 'plan',
+    activity: 'simulate',
+    'shopping-cart': 'order',
+    'alert-triangle': 'detect',
+    'bar-chart': 'use',
+    link: 'integrate',
+    
+    // Legacy Heroicon names
     Building2: 'asset',
     Package: 'catalog',
     Shield: 'admin',
@@ -130,6 +157,7 @@ function mapIconKey(apiIcon: string): Module['icon'] {
     AlertTriangle: 'detect',
     BarChart: 'use',
     Link: 'integrate',
+    
     // Direct mappings (if API uses same names)
     asset: 'asset',
     catalog: 'catalog',
@@ -152,13 +180,17 @@ function mergeModuleData(apiModule: ApiModuleResponse): Module {
     route: `/${apiModule.module_name}/dashboard`,
   };
 
+  // Map color to soft gradient background
+  const colorKey = apiModule.color.toLowerCase();
+  let color = GRADIENT_COLORS[colorKey] || GRADIENT_COLORS.blue; // Default to blue gradient
+
   return {
     id: apiModule.module_name,
     name: apiModule.display_name,
     description: apiModule.description,
     route: feData.route,
     icon: mapIconKey(apiModule.icon),
-    color: apiModule.color.startsWith('#') ? apiModule.color : `#${apiModule.color}`,
+    color: color,
     displayOrder: apiModule.display_order,
     requiredRole: feData.requiredRole,
     is_active: apiModule.is_active,

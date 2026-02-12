@@ -109,7 +109,8 @@ const ModuleGridComponent: React.FC<ModuleGridProps> = ({
     <div className={styles.grid} role="list" aria-label="Available modules">
       {modules.map((module) => {
         // Check license (controls visual state)
-        const isLicensed = checkLicense ? checkLicense(module.name) : true;
+        // Use module.id (module_name) not module.name (display_name)
+        const isLicensed = checkLicense ? checkLicense(module.id) : true;
 
         // Check role access (only if module has requiredRole)
         const hasRoleAccess = module.requiredRole && checkRoleAccess
@@ -117,10 +118,10 @@ const ModuleGridComponent: React.FC<ModuleGridProps> = ({
           : true;
 
         // Get badge count for this module (e.g., pending users for RxAdmin)
-        const badgeCount = getBadgeCount ? getBadgeCount(module.name) : 0;
+        const badgeCount = getBadgeCount ? getBadgeCount(module.id) : 0;
 
         // Get detailed module state (maintenance, expired, etc.)
-        const moduleState = getModuleState ? getModuleState(module.name) : undefined;
+        const moduleState = getModuleState ? getModuleState(module.id) : undefined;
 
         return (
           <ModuleCard
