@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "Starting RxPlan Admin Backend..."
+echo "Starting RxAdmin Backend..."
 
 # Determine the application directory (works in Docker and locally)
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
