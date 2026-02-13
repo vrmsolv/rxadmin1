@@ -63,6 +63,14 @@ async def startup():
     app.state.oidc_providers = oidc_providers
 
 
+@app.get("/health")
+async def health_check():
+    """
+    Health check endpoint
+    """
+    return {"status": "ok"}
+
+
 # Include routers AFTER app exists (all use /core-api/v1 prefix)
 app.include_router(auth_router, prefix="/core-api/v1", tags=["Auth"])
 app.include_router(mfa_router, prefix="/core-api/v1", tags=["MFA"])
