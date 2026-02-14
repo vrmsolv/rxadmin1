@@ -34,7 +34,7 @@ app = FastAPI(title="Backend API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
-    allow_origin_regex=r"https://.*\.app\.github\.dev",  # Pattern matching for dynamic subdomains
+    allow_origin_regex=r"https://.*\.rxapps360\.com$",  # Pattern matching for dynamic subdomains
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
