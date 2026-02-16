@@ -117,16 +117,28 @@ async def list_users(
                 SELECT u.user_id, u.email, u.is_active, u.auth_method,
                        u.client_id, u.created_dt, u.failed_attempts,
                        u.locked_until, u.sso_provider,
-                       c.client_name,
-                       r.role_name, r.role_id
+                       c.client_name
                 FROM auth.users u
                 LEFT JOIN auth.clients c ON u.client_id = c.client_id
-                LEFT JOIN asset.user_roles ur ON u.user_id = ur.user_id
-                LEFT JOIN asset.roles r ON ur.role_id = r.role_id
                 {where_clause}
                 ORDER BY u.created_dt DESC
                 LIMIT %s OFFSET %s
             """, params + [per_page, offset])
+            
+            # LEGACY CODE (commented for reference):
+            # Previously included LEFT JOINs to asset.user_roles and asset.roles
+            # This created cross-schema dependency
+            #
+            # SELECT u.user_id, u.email, u.is_active, u.auth_method,
+            #        u.client_id, u.created_dt, u.failed_attempts,
+            #        u.locked_until, u.sso_provider,
+            #        c.client_name,
+            #        r.role_name, r.role_id
+            # FROM auth.users u
+            # LEFT JOIN auth.clients c ON u.client_id = c.client_id
+            # LEFT JOIN asset.user_roles ur ON u.user_id = ur.user_id
+            # LEFT JOIN asset.roles r ON ur.role_id = r.role_id
+            
             rows = cur.fetchall()
     finally:
         db.put_connection(conn)
@@ -144,8 +156,8 @@ async def list_users(
             "locked_until": row[7].isoformat() if row[7] else None,
             "sso_provider": row[8],
             "client_name": row[9],
-            "role_name": row[10],
-            "role_id": row[11],
+            "role_name": None,  # Role management moved to module layer
+            "role_id": None,
         })
 
     return {
@@ -176,14 +188,26 @@ async def get_user(
                 SELECT u.user_id, u.email, u.is_active, u.auth_method,
                        u.client_id, u.created_dt, u.failed_attempts,
                        u.locked_until, u.sso_provider, u.mfa_enabled,
-                       c.client_name,
-                       r.role_name, r.role_id
+                       c.client_name
                 FROM auth.users u
                 LEFT JOIN auth.clients c ON u.client_id = c.client_id
-                LEFT JOIN asset.user_roles ur ON u.user_id = ur.user_id
-                LEFT JOIN asset.roles r ON ur.role_id = r.role_id
                 WHERE u.user_id = %s
             """, (user_id,))
+            
+            # LEGACY CODE (commented for reference):
+            # Previously included asset.user_roles and asset.roles joins
+            #
+            # SELECT u.user_id, u.email, u.is_active, u.auth_method,
+            #        u.client_id, u.created_dt, u.failed_attempts,
+            #        u.locked_until, u.sso_provider, u.mfa_enabled,
+            #        c.client_name,
+            #        r.role_name, r.role_id
+            # FROM auth.users u
+            # LEFT JOIN auth.clients c ON u.client_id = c.client_id
+            # LEFT JOIN asset.user_roles ur ON u.user_id = ur.user_id
+            # LEFT JOIN asset.roles r ON ur.role_id = r.role_id
+            # WHERE u.user_id = %s
+            
             row = cur.fetchone()
     finally:
         db.put_connection(conn)
@@ -205,8 +229,8 @@ async def get_user(
             "sso_provider": row[8],
             "mfa_enabled": row[9],
             "client_name": row[10],
-            "role_name": row[11],
-            "role_id": row[12],
+            "role_name": None,  # Role management moved to module layer
+            "role_id": None,
         }
     }
 
@@ -338,24 +362,37 @@ async def list_roles(
     request: Request,
     user: dict = Depends(get_current_user),
 ):
-    """List all available roles from asset.roles."""
+    """
+    Role management moved to module-specific layer.
+    This endpoint is deprecated and will be removed.
+    Use module-specific role endpoints (e.g., /rxasset-api/v1/admin/roles).
+    """
     _require_admin(request, user)
-    db = get_db(request)
-
-    conn = db.get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT role_id, role_name
-                FROM asset.roles
-                ORDER BY role_id
-            """)
-            rows = cur.fetchall()
-    finally:
-        db.put_connection(conn)
-
-    roles = [{"role_id": r[0], "role_name": r[1]} for r in rows]
-    return {"success": True, "data": {"roles": roles}}
+    
+    # LEGACY CODE (commented for reference):
+    # Previously queried asset.roles directly from auth layer
+    #
+    # db = get_db(request)
+    # conn = db.get_connection()
+    # try:
+    #     with conn.cursor() as cur:
+    #         cur.execute("""
+    #             SELECT role_id, role_name
+    #             FROM asset.roles
+    #             ORDER BY role_id
+    #         """)
+    #         rows = cur.fetchall()
+    # finally:
+    #     db.put_connection(conn)
+    # roles = [{"role_id": r[0], "role_name": r[1]} for r in rows]
+    # return {"success": True, "data": {"roles": roles}}
+    
+    return {
+        "success": False,
+        "error": "deprecated",
+        "message": "Role management moved to module layer. Use module-specific endpoints.",
+        "data": {"roles": []}
+    }
 
 
 @router.get("/admin/users/{user_id}/role", summary="Get User Role (admin)")
@@ -364,34 +401,46 @@ async def get_user_role(
     request: Request,
     user: dict = Depends(get_current_user),
 ):
-    """Get a user's current role assignment."""
+    """
+    Role management moved to module-specific layer.
+    This endpoint is deprecated and will be removed.
+    Use module-specific role endpoints (e.g., /rxasset-api/v1/admin/users/{user_id}/role).
+    """
     _require_admin(request, user)
-    db = get_db(request)
-
-    conn = db.get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT ur.user_role_id, ur.role_id, r.role_name, ur.facility_id
-                FROM asset.user_roles ur
-                JOIN asset.roles r ON r.role_id = ur.role_id
-                WHERE ur.user_id = %s
-            """, (user_id,))
-            row = cur.fetchone()
-    finally:
-        db.put_connection(conn)
-
-    if not row:
-        return {"success": True, "data": None}
-
+    
+    # LEGACY CODE (commented for reference):
+    # Previously queried asset.user_roles joined with asset.roles
+    #
+    # db = get_db(request)
+    # conn = db.get_connection()
+    # try:
+    #     with conn.cursor() as cur:
+    #         cur.execute("""
+    #             SELECT ur.user_role_id, ur.role_id, r.role_name, ur.facility_id
+    #             FROM asset.user_roles ur
+    #             JOIN asset.roles r ON r.role_id = ur.role_id
+    #             WHERE ur.user_id = %s
+    #         """, (user_id,))
+    #         row = cur.fetchone()
+    # finally:
+    #     db.put_connection(conn)
+    # if not row:
+    #     return {"success": True, "data": None}
+    # return {
+    #     "success": True,
+    #     "data": {
+    #         "user_role_id": row[0],
+    #         "role_id": row[1],
+    #         "role_name": row[2],
+    #         "facility_id": row[3],
+    #     }
+    # }
+    
     return {
-        "success": True,
-        "data": {
-            "user_role_id": row[0],
-            "role_id": row[1],
-            "role_name": row[2],
-            "facility_id": row[3],
-        }
+        "success": False,
+        "error": "deprecated",
+        "message": "Role management moved to module layer. Use module-specific endpoints.",
+        "data": None
     }
 
 
@@ -402,48 +451,60 @@ async def assign_role(
     request: Request,
     user: dict = Depends(get_current_user),
 ):
-    """Assign or change a user's role. Upserts — removes old role first."""
+    """
+    Role management moved to module-specific layer.
+    This endpoint is deprecated and will be removed.
+    Use module-specific role endpoints (e.g., /rxasset-api/v1/admin/users/{user_id}/role).
+    """
     _require_admin(request, user)
-    db = get_db(request)
-
-    conn = db.get_connection()
-    try:
-        with conn.cursor() as cur:
-            # Verify user exists
-            cur.execute("SELECT email FROM auth.users WHERE user_id = %s", (user_id,))
-            target = cur.fetchone()
-            if not target:
-                raise HTTPException(status_code=404, detail={"success": False, "error": "User not found"})
-
-            # Verify role exists
-            cur.execute("SELECT role_name FROM asset.roles WHERE role_id = %s", (payload.role_id,))
-            role_row = cur.fetchone()
-            if not role_row:
-                raise HTTPException(status_code=400, detail={"success": False, "error": "Role not found"})
-
-            # Remove existing role assignment
-            cur.execute("DELETE FROM asset.user_roles WHERE user_id = %s", (user_id,))
-
-            # Insert new assignment
-            cur.execute("""
-                INSERT INTO asset.user_roles (user_id, role_id, facility_id, created_dt, updated_dt)
-                VALUES (%s, %s, %s, NOW(), NOW())
-                RETURNING user_role_id
-            """, (user_id, payload.role_id, payload.facility_id))
-            new_id = cur.fetchone()[0]
-        conn.commit()
-    finally:
-        db.put_connection(conn)
-
-    logger.info(f"Admin {user['email']} assigned role {role_row[0]} to user {target[0]} (id={user_id})")
+    
+    # LEGACY CODE (commented for reference):
+    # Previously assigned roles to asset.user_roles from auth layer
+    #
+    # db = get_db(request)
+    # conn = db.get_connection()
+    # try:
+    #     with conn.cursor() as cur:
+    #         # Verify user exists
+    #         cur.execute("SELECT email FROM auth.users WHERE user_id = %s", (user_id,))
+    #         target = cur.fetchone()
+    #         if not target:
+    #             raise HTTPException(status_code=404, detail={"success": False, "error": "User not found"})
+    #
+    #         # Verify role exists
+    #         cur.execute("SELECT role_name FROM asset.roles WHERE role_id = %s", (payload.role_id,))
+    #         role_row = cur.fetchone()
+    #         if not role_row:
+    #             raise HTTPException(status_code=400, detail={"success": False, "error": "Role not found"})
+    #
+    #         # Remove existing role assignment
+    #         cur.execute("DELETE FROM asset.user_roles WHERE user_id = %s", (user_id,))
+    #
+    #         # Insert new assignment
+    #         cur.execute("""
+    #             INSERT INTO asset.user_roles (user_id, role_id, facility_id, created_dt, updated_dt)
+    #             VALUES (%s, %s, %s, NOW(), NOW())
+    #             RETURNING user_role_id
+    #         """, (user_id, payload.role_id, payload.facility_id))
+    #         new_id = cur.fetchone()[0]
+    #     conn.commit()
+    # finally:
+    #     db.put_connection(conn)
+    # logger.info(f"Admin {user['email']} assigned role {role_row[0]} to user {target[0]} (id={user_id})")
+    # return {
+    #     "success": True,
+    #     "message": f"Role '{role_row[0]}' assigned to {target[0]}",
+    #     "data": {
+    #         "user_role_id": new_id,
+    #         "role_id": payload.role_id,
+    #         "role_name": role_row[0],
+    #     }
+    # }
+    
     return {
-        "success": True,
-        "message": f"Role '{role_row[0]}' assigned to {target[0]}",
-        "data": {
-            "user_role_id": new_id,
-            "role_id": payload.role_id,
-            "role_name": role_row[0],
-        }
+        "success": False,
+        "error": "deprecated",
+        "message": "Role management moved to module layer. Use module-specific endpoints."
     }
 
 
@@ -453,38 +514,48 @@ async def remove_role(
     request: Request,
     user: dict = Depends(get_current_user),
 ):
-    """Remove a user's role assignment."""
+    """
+    Role management moved to module-specific layer.
+    This endpoint is deprecated and will be removed.
+    Use module-specific role endpoints (e.g., /rxasset-api/v1/admin/users/{user_id}/role).
+    """
     _require_admin(request, user)
-    db = get_db(request)
-
-    conn = db.get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("""
-                DELETE FROM asset.user_roles WHERE user_id = %s RETURNING user_role_id
-            """, (user_id,))
-            row = cur.fetchone()
-        conn.commit()
-    finally:
-        db.put_connection(conn)
-
-    if not row:
-        raise HTTPException(status_code=404, detail={"success": False, "error": "No role assignment found"})
-
-    return {"success": True, "message": "Role removed"}
+    
+    # LEGACY CODE (commented for reference):
+    # Previously deleted from asset.user_roles from auth layer
+    #
+    # db = get_db(request)
+    # conn = db.get_connection()
+    # try:
+    #     with conn.cursor() as cur:
+    #         cur.execute("""
+    #             DELETE FROM asset.user_roles WHERE user_id = %s RETURNING user_role_id
+    #         """, (user_id,))
+    #         row = cur.fetchone()
+    #     conn.commit()
+    # finally:
+    #     db.put_connection(conn)
+    # if not row:
+    #     raise HTTPException(status_code=404, detail={"success": False, "error": "No role assignment found"})
+    # return {"success": True, "message": "Role removed"}
+    
+    return {
+        "success": False,
+        "error": "deprecated",
+        "message": "Role management moved to module layer. Use module-specific endpoints."
+    }
 
 
 # =========================
 # LICENSE MANAGEMENT
 # =========================
 
-@router.get("/admin/modules", summary="List Modules (admin)")
+@router.get("/admin/modules", summary="List Modules")
 async def list_modules(
     request: Request,
     user: dict = Depends(get_current_user),
 ):
-    """List all available modules."""
-    _require_admin(request, user)
+    """List all module definitions. Accessible to any authenticated user."""
     db = get_db(request)
 
     conn = db.get_connection()

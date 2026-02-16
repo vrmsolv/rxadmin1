@@ -309,23 +309,29 @@ class UserService:
                     return {"success": False, "error": "user_not_found"}
                 user_id = r[0]
 
-                # TODO: asset.roles/user_roles should be queried by the module
-                # (RxAsset), not the common auth layer. Move role resolution
-                # to the module's backend once role management is implemented there.
-                cur.execute("""
-                    SELECT r.role_name
-                    FROM asset.user_roles ur
-                    JOIN asset.roles r ON r.role_id = ur.role_id
-                    WHERE ur.user_id = %s
-                    ORDER BY CASE r.role_name
-                            WHEN 'Director'   THEN 3
-                            WHEN 'Manager'    THEN 2
-                            WHEN 'Technician' THEN 1
-                            ELSE 0 END DESC
-                    LIMIT 1
-                """, (user_id,))
-                rr = cur.fetchone()
-                role = rr[0].lower() if rr else None
+                # Role assignment moved to module-specific layer (RxAsset)
+                # Auth layer no longer depends on asset schema
+                role = None
+                
+                # LEGACY CODE (commented for reference):
+                # Previously queried asset.user_roles/asset.roles at login
+                # This created a cross-schema dependency that broke auth when asset schema was missing
+                # Modules should now fetch their own roles via module-specific endpoints
+                #
+                # cur.execute("""
+                #     SELECT r.role_name
+                #     FROM asset.user_roles ur
+                #     JOIN asset.roles r ON r.role_id = ur.role_id
+                #     WHERE ur.user_id = %s
+                #     ORDER BY CASE r.role_name
+                #             WHEN 'Director'   THEN 3
+                #             WHEN 'Manager'    THEN 2
+                #             WHEN 'Technician' THEN 1
+                #             ELSE 0 END DESC
+                #     LIMIT 1
+                # """, (user_id,))
+                # rr = cur.fetchone()
+                # role = rr[0].lower() if rr else None
 
             # issue JWT
             now = _utcnow()
@@ -441,21 +447,28 @@ class UserService:
                     return {"success": False, "error": "Failed to create user"}
                 user_id = row[0]
 
-                # 3) Assign admin role — this is the first user for this client (invited by superadmin)
-                cur.execute("SELECT role_id FROM asset.roles WHERE lower(role_name) = lower(%s) LIMIT 1", ("admin",))
-                role_row = cur.fetchone()
-                if not role_row:
-                    return {"success": False, "error": "Admin role not found in asset.roles"}
-                role_id = role_row[0]
-
-                cur.execute(
-                    """
-                    INSERT INTO asset.user_roles (user_id, role_id)
-                    VALUES (%s, %s)
-                    ON CONFLICT DO NOTHING
-                    """,
-                    (user_id, role_id)
-                )
+                # 3) Role assignment moved to module-specific layer
+                # Admin must assign roles via module UI (e.g., RxAsset admin panel)
+                # Auth layer no longer depends on asset schema
+                
+                # LEGACY CODE (commented for reference):
+                # Previously auto-assigned 'admin' role from asset.roles during invite setup
+                # This created a cross-schema dependency that broke when asset schema was missing
+                #
+                # cur.execute("SELECT role_id FROM asset.roles WHERE lower(role_name) = lower(%s) LIMIT 1", ("admin",))
+                # role_row = cur.fetchone()
+                # if not role_row:
+                #     return {"success": False, "error": "Admin role not found in asset.roles"}
+                # role_id = role_row[0]
+                #
+                # cur.execute(
+                #     """
+                #     INSERT INTO asset.user_roles (user_id, role_id)
+                #     VALUES (%s, %s)
+                #     ON CONFLICT DO NOTHING
+                #     """,
+                #     (user_id, role_id)
+                # )
 
                 # 4) Invalidate invite
                 cur.execute("""
@@ -473,7 +486,7 @@ class UserService:
                 "user": {
                     "email": email,
                     "client_id": client_id,
-                    "role": "admin",
+                    "role": None,  # Role assigned separately via module admin
                 },
             }
 
@@ -854,16 +867,13 @@ This is an automated security notification.
         conn = self.db.get_connection()
         try:
             with conn.cursor() as cur:
-                # TODO: asset.roles/user_roles should be queried by the module
-                # (RxAsset), not the common auth layer.
+                # Role assignment moved to module-specific layer (RxAsset)
+                # Auth layer only returns basic user info
                 cur.execute("""
                     SELECT
                     u.email,
-                    COALESCE(r.role_name, 'Technician') AS role_name,
                     u.client_id
                     FROM auth.users u
-                    LEFT JOIN asset.user_roles ur ON ur.user_id = u.user_id
-                    LEFT JOIN asset.roles r       ON r.role_id = ur.role_id
                     WHERE lower(u.email) = lower(%s)
                     LIMIT 1
                 """, (email,))
@@ -871,8 +881,29 @@ This is an automated security notification.
                 if not row:
                     return None
 
-                email_, role_name, client_id = row
-                role = (role_name or 'Technician').lower()
+                email_, client_id = row
+                role = None  # Modules should fetch their own roles
+                
+                # LEGACY CODE (commented for reference):
+                # Previously used LEFT JOINs to asset.user_roles/asset.roles
+                # This created a cross-schema dependency
+                #
+                # cur.execute("""
+                #     SELECT
+                #     u.email,
+                #     COALESCE(r.role_name, 'Technician') AS role_name,
+                #     u.client_id
+                #     FROM auth.users u
+                #     LEFT JOIN asset.user_roles ur ON ur.user_id = u.user_id
+                #     LEFT JOIN asset.roles r       ON r.role_id = ur.role_id
+                #     WHERE lower(u.email) = lower(%s)
+                #     LIMIT 1
+                # """, (email,))
+                # row = cur.fetchone()
+                # if not row:
+                #     return None
+                # email_, role_name, client_id = row
+                # role = (role_name or 'Technician').lower()
                    
                 cur.execute("""
                             SELECT client_code
@@ -882,39 +913,47 @@ This is an automated security notification.
                             """, (client_id,))
                 row = cur.fetchone()
                 if not row:
-                    return []
+                    return None
                 (client_code,) = row
 
-                # manager/technician facility permissions (per-email flags)
-                cur.execute("""
-                    SELECT 
-                        COALESCE(f.facility_code, NULLIF(TRIM(mf.facility_id), '')) AS facility_key,
-                        COALESCE(mf.can_transfer, false),
-                        COALESCE(mf.can_archive,  false),
-                        COALESCE(mf.can_asset_add, false),
-                        COALESCE(mf.can_asset_approve, false)
-                    FROM legacy.manager_facilities mf
-                    LEFT JOIN auth.facility f
-                        ON lower(f.facility_code) = lower(NULLIF(TRIM(mf.facility_id), ''))
-                    WHERE lower(mf.email) = lower(%s)
-                """, (email_,))
-                rows = cur.fetchall() or []
-
-                facilities        = [r[0] for r in rows if r[0]]
-                can_transfer      = any(r[1] for r in rows)
-                can_archive       = any(r[2] for r in rows)
-                can_asset_add     = any(r[3] for r in rows)
-                can_asset_approve = any(r[4] for r in rows)
+                # Facility permissions moved to module-specific layer
+                # Auth layer no longer depends on legacy schema
+                # Modules should fetch their own facility permissions
+                
+                # LEGACY CODE (commented for reference):
+                # Previously queried legacy.manager_facilities with auth.facility JOIN
+                # This created a cross-schema dependency on legacy schema
+                # Module-specific endpoints should now handle facility permissions
+                #
+                # cur.execute("""
+                #     SELECT 
+                #         COALESCE(f.facility_code, NULLIF(TRIM(mf.facility_id), '')) AS facility_key,
+                #         COALESCE(mf.can_transfer, false),
+                #         COALESCE(mf.can_archive,  false),
+                #         COALESCE(mf.can_asset_add, false),
+                #         COALESCE(mf.can_asset_approve, false)
+                #     FROM legacy.manager_facilities mf
+                #     LEFT JOIN auth.facility f
+                #         ON lower(f.facility_code) = lower(NULLIF(TRIM(mf.facility_id), ''))
+                #     WHERE lower(mf.email) = lower(%s)
+                # """, (email_,))
+                # rows = cur.fetchall() or []
+                #
+                # facilities        = [r[0] for r in rows if r[0]]
+                # can_transfer      = any(r[1] for r in rows)
+                # can_archive       = any(r[2] for r in rows)
+                # can_asset_add     = any(r[3] for r in rows)
+                # can_asset_approve = any(r[4] for r in rows)
 
                 return {
                     "email": email_,
                     "role": role,
                     "client_id": client_code,
-                    "manager_facilities": facilities,
-                    "can_transfer": can_transfer,
-                    "can_archive": can_archive,
-                    "can_asset_add": can_asset_add,
-                    "can_asset_approve": can_asset_approve,
+                    "manager_facilities": [],
+                    "can_transfer": False,
+                    "can_archive": False,
+                    "can_asset_add": False,
+                    "can_asset_approve": False,
                 }
         finally:
             self.db.put_connection(conn)

@@ -6,6 +6,7 @@ python-multipart>=0.0.6
 # Database
 SQLAlchemy>=2.0.28
 asyncpg>=0.29.0
+psycopg[binary]>=3.1.0
 psycopg2-binary>=2.9.9
 greenlet>=3.0.1
 alembic>=1.12.1
