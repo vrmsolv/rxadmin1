@@ -1,14 +1,14 @@
-name: Dispatch frontend/backend reusable workflows as sub-stages
+name: Dispatch Sub-Stages
 
 on:
   pull_request:
-    branches:
-      - develop
+    branches: [develop]
     types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
   id-token: write
+  pull-requests: read
 
 jobs:
   detect:
@@ -17,40 +17,26 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Detect changed paths
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v2
         id: filter
-        uses: dorny/paths-filter@v2
         with:
           filters: |
-            frontend:
-              - 'frontend/**'
-            backend:
-              - 'Backend/**'
+            frontend: ['frontend/**']
+            backend: ['Backend/**']
 
   call-frontend:
     needs: detect
     if: needs.detect.outputs.frontend == 'true'
-    uses: ./.github/workflows/ci-full-pipeline.yml
+    uses: ./.github/workflows/frontend-ci.yml
     with:
-      role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-      aws-region: ${{ secrets.AWS_REGION }}
-      s3-bucket: ${{ secrets.S3_BUCKET }}
       dist-path: 'dist'
-    secrets:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    secrets: inherit
 
   call-backend:
     needs: detect
     if: needs.detect.outputs.backend == 'true'
     uses: ./.github/workflows/backend-ci.yml
     with:
-      role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-      aws-region: ${{ secrets.AWS_REGION }}
-      ecr-repo: ${{ secrets.ECR_REPO }}
-      ecs-cluster: ${{ secrets.ECS_CLUSTER }}
-      ecs-service: ${{ secrets.ECS_SERVICE }}
-    secrets:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      image-name: 'backend-api'
+    secrets: inherit

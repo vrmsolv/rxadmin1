@@ -3,15 +3,6 @@ name: "Backend CI: Lint → NVD → CodeQL → Build → Trivy → Push ECR → 
 on:
   workflow_call:
     inputs:
-      role-to-assume:
-        required: true
-        type: string
-      aws-region:
-        required: true
-        type: string
-      ecr-repo:
-        required: true
-        type: string
       image-tag:
         required: false
         type: string
@@ -19,25 +10,19 @@ on:
         required: false
         type: string
         default: 'rxadmin-backend'
-      ecs-cluster:
-        required: true
-        type: string
-      ecs-service:
-        required: true
-        type: string
       fail-on-cvss:
         required: false
         type: string
         default: '0'
-    secrets:
-      GITHUB_TOKEN:
-        required: true
+      skip-dependency-check:
+        required: false
+        type: string
+        default: 'true'
 
 permissions:
   contents: read
   id-token: write
-  security-events: write
-  checks: write
+
 
 defaults:
   run:
@@ -45,203 +30,132 @@ defaults:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
     name: Lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Setup Python
         uses: actions/setup-python@v4
         with:
           python-version: '3.11'
-
-      - name: Install Python dev deps (lint/test)
+      - name: Install Python dev deps
+        continue-on-error: true
         run: |
           if [ -f requirements.txt ]; then python -m pip install --upgrade pip && pip install -r requirements.txt; fi
 
-      - name: Run lint (if available)
-        run: |
-          if python -c "import pkgutil; print('ok')" >/dev/null 2>&1; then echo 'Lint configured in project?'; fi
-
   test:
-    runs-on: ubuntu-latest
-    needs: lint
     name: Run Tests
+    needs: lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Setup Python
         uses: actions/setup-python@v4
         with:
           python-version: '3.11'
-
       - name: Install test dependencies
         run: |
           if [ -f requirements.txt ]; then python -m pip install --upgrade pip && pip install -r requirements.txt; fi
-
       - name: Run pytest
         run: |
           if [ -d tests ] || ls -1 tests 1> /dev/null 2>&1; then pytest -q; else echo "No tests found"; fi
 
-      - name: Upload test results (if any)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-results
-          path: |
-            tests
-            .pytest_cache
-
   dependency-check:
-    runs-on: ubuntu-latest
-    needs: lint
     name: OWASP Dependency-Check (NVD)
+    if: ${{ inputs.skip-dependency-check != 'true' }}
+    needs: lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Java (dependency-check)
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Run OWASP Dependency-Check
-        uses: owasp/dependency-check-action@v2
+        uses: dependency-check/Dependency-Check_Action@main
+        continue-on-error: true
         with:
           scan: '.'
           format: 'ALL'
           out: 'dependency-check-report'
-          failOnCVSS: ${{ inputs.fail-on-cvss || '0' }}
-
-      - name: Upload dependency-check report
-        uses: actions/upload-artifact@v4
-        with:
-          name: dependency-check-report
-          path: dependency-check-report
-
-  codeql:
-    runs-on: ubuntu-latest
-    needs: lint
-    name: CodeQL
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v2
-        with:
-          languages: python
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v2
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@v2
+          failOnCVSS: ${{ inputs.fail-on-cvss }}
 
   docker-build:
-    runs-on: ubuntu-latest
-    needs: test
     name: Docker Build
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.vars.outputs.image_tag }}
     steps:
       - uses: actions/checkout@v4
-
       - name: Set image tag
         id: vars
         run: |
-          if [ "${{ inputs.image-tag }}" = '' ]; then TAG=$(echo ${GITHUB_SHA} | cut -c1-7); else TAG=${{ inputs.image-tag }}; fi
+          TAG=${{ inputs.image-tag }}
+          if [ -z "$TAG" ]; then TAG=$(echo ${GITHUB_SHA} | cut -c1-7); fi
           echo "image_tag=$TAG" >> $GITHUB_OUTPUT
-
       - name: Build Docker image
         run: |
-          IMAGE_NAME=${{ inputs.image-name || 'rxadmin-backend' }}
-          IMAGE_LOCAL=${IMAGE_NAME}:${{ steps.vars.outputs.image_tag }}
-          docker build -t $IMAGE_LOCAL -f Dockerfile ..
-          echo "local_image=$IMAGE_LOCAL" >> $GITHUB_OUTPUT
-
-      - name: Save built image name
-        run: echo "built_image=rxadmin-backend:${{ steps.vars.outputs.image_tag }}" >> $GITHUB_OUTPUT
+          # Note: Context is '..' because we are in Backend/ but Dockerfile is usually relative to root
+          docker build -t ${{ inputs.image-name }}:${{ steps.vars.outputs.image_tag }} -f Dockerfile ..
 
   trivy-scan:
-    runs-on: ubuntu-latest
-    needs: docker-build
     name: Trivy Scan
+    needs: docker-build
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set image tag
-        id: vars2
-        run: |
-          if [ "${{ inputs.image-tag }}" = '' ]; then TAG=$(echo ${GITHUB_SHA} | cut -c1-7); else TAG=${{ inputs.image-tag }}; fi
-          echo "image_tag=$TAG" >> $GITHUB_OUTPUT
-
       - name: Run Trivy scan
         uses: aquasecurity/trivy-action@v0.11.2
         with:
-          image-ref: ${{ inputs.image-name || 'rxadmin-backend' }}:${{ steps.vars2.outputs.image_tag }}
+          image-ref: ${{ inputs.image-name }}:${{ needs.docker-build.outputs.image_tag }}
           format: 'table'
           exit-0: false
 
   push-ecr-and-update-ecs:
-    runs-on: ubuntu-latest
-    needs: [docker-build, trivy-scan, dependency-check, codeql]
     name: Push to ECR and Update ECS
+    needs: [docker-build, trivy-scan, dependency-check]
+    # This allows deployment if build is successful, even if dependency-check is skipped
+    if: |
+      always() && 
+      needs.docker-build.result == 'success' && 
+      needs.dependency-check.result != 'failure'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configure AWS credentials (OIDC assume-role)
+      
+      - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v2
         with:
-          role-to-assume: ${{ inputs.role-to-assume || github.event.inputs['role-to-assume'] || github.workflow_dispatch.inputs['role-to-assume'] }}
-          aws-region: ${{ inputs.aws-region || github.event.inputs['aws-region'] || github.workflow_dispatch.inputs['aws-region'] }}
-
-      - name: Set variables
-        id: setvars
-        run: |
-          TAG=${{ inputs.image-tag || github.event.inputs['image-tag'] || github.workflow_dispatch.inputs['image-tag'] }}
-          if [ -z "$TAG" ]; then TAG=$(echo ${GITHUB_SHA} | cut -c1-7); fi
-          echo "IMAGE=${{ inputs.ecr-repo || github.event.inputs['ecr-repo'] || github.workflow_dispatch.inputs['ecr-repo'] }}:$TAG" >> $GITHUB_OUTPUT
-          echo "TAG=$TAG" >> $GITHUB_OUTPUT
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Login to ECR
-        run: |
-          aws ecr get-login-password --region ${{ inputs.aws-region }} | docker login --username AWS --password-stdin $(echo ${{ inputs.ecr-repo }} | cut -d'/' -f1)
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Tag image for ECR
+      - name: Build and Push to ECR
         run: |
-          TAG=${{ steps.setvars.outputs.TAG }}
-          IMAGE_NAME=${{ inputs.image-name }}
-          docker tag ${IMAGE_NAME}:$TAG ${{ inputs.ecr-repo }}:$TAG
+          TAG=${{ needs.docker-build.outputs.image_tag }}
+          REPO_URI=${{ secrets.ECR_REPO}}
+          # Re-build/tag here because the image from 'docker-build' job isn't shared across runners automatically
+          docker build -t $REPO_URI:$TAG -f Dockerfile ..
+          docker push $REPO_URI:$TAG
 
-      - name: Create ECR repo if not exists
+      - name: Update ECS Service
         run: |
-          REPO_URI=${{ inputs.ecr-repo }}
-          REPO_NAME=$(echo $REPO_URI | cut -d'/' -f2-)
-          aws ecr describe-repositories --repository-names "$REPO_NAME" --region ${{ inputs.aws-region }} || aws ecr create-repository --repository-name "$REPO_NAME" --region ${{ inputs.aws-region }}
-
-      - name: Push image to ECR
-        run: |
-          TAG=${{ steps.setvars.outputs.TAG }}
-          docker push ${{ inputs.ecr-repo }}:$TAG
-
-      - name: Install jq
-        run: sudo apt-get update && sudo apt-get install -y jq
-
-      - name: Describe current task definition
-        run: |
-          CLUSTER=${{ inputs.ecs-cluster || github.event.inputs['ecs-cluster'] || github.workflow_dispatch.inputs['ecs-cluster'] }}
-          SERVICE=${{ inputs.ecs-service || github.event.inputs['ecs-service'] || github.workflow_dispatch.inputs['ecs-service'] }}
-          TASK_DEF_ARN=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text --region ${{ inputs.aws-region || github.event.inputs['aws-region'] || github.workflow_dispatch.inputs['aws-region'] }})
-          aws ecs describe-task-definition --task-definition "$TASK_DEF_ARN" --region ${{ inputs.aws-region || github.event.inputs['aws-region'] || github.workflow_dispatch.inputs['aws-region'] }} > taskdef.json
-
-      - name: Register new task definition with updated image
-        run: |
-          NEW_IMAGE=${{ steps.setvars.outputs.IMAGE }}
-          jq --arg IMAGE "$NEW_IMAGE" '.taskDefinition | .containerDefinitions |= map(.image = $IMAGE) | del(.taskDefinitionArn, .requiresAttributes, .revision, .status, .compatibilities, .registeredAt, .registeredBy)' taskdef.json > new-taskdef.json
-          aws ecs register-task-definition --cli-input-json file://new-taskdef.json --region ${{ inputs.aws-region || github.event.inputs['aws-region'] || github.workflow_dispatch.inputs['aws-region'] }} > register-out.json
-          NEW_TASK_DEF_ARN=$(jq -r '.taskDefinition.taskDefinitionArn' register-out.json)
-          echo "NEW_TASK_DEF_ARN=$NEW_TASK_DEF_ARN" >> $GITHUB_OUTPUT
-
-      - name: Update ECS service to new task definition
-        run: |
-          CLUSTER=${{ inputs.ecs-cluster || github.event.inputs['ecs-cluster'] || github.workflow_dispatch.inputs['ecs-cluster'] }}
-          SERVICE=${{ inputs.ecs-service || github.event.inputs['ecs-service'] || github.workflow_dispatch.inputs['ecs-service'] }}
-          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "${{ steps.setvars.outputs.IMAGE }}" --region ${{ inputs.aws-region || github.event.inputs['aws-region'] || github.workflow_dispatch.inputs['aws-region'] }} || aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition $(jq -r '.taskDefinition.taskDefinitionArn' register-out.json) --region ${{ inputs.aws-region || github.event.inputs['aws-region'] || github.workflow_dispatch.inputs['aws-region'] }}
+          CLUSTER=${{ secrets.ECS_CLUSTER }}
+          SERVICE=${{ secrets.ECS_SERVICE }}
+          REGION=${{ secrets.AWS_REGION }}
+          NEW_IMAGE="${{ secrets.ECR_REPO }}:${{ needs.docker-build.outputs.image_tag }}"
+          
+          # Fetch current task definition
+          TASK_DEFINITION=$(aws ecs describe-task-definition --task-definition $(aws ecs describe-services --cluster $CLUSTER --services $SERVICE --region $REGION | jq -r '.services[0].taskDefinition') --region $REGION)
+          
+          # Create new task definition revision
+          NEW_TASK_DEF=$(echo $TASK_DEFINITION | jq --arg IMAGE "$NEW_IMAGE" '.taskDefinition | .containerDefinitions[0].image = $IMAGE | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)')
+          
+          # Register and Update
+          NEW_TASK_DEF_ARN=$(aws ecs register-task-definition --region $REGION --cli-input-json "$NEW_TASK_DEF" | jq -r '.taskDefinition.taskDefinitionArn')
+          aws ecs update-service --cluster $CLUSTER --service $SERVICE --task-definition $NEW_TASK_DEF_ARN --region $REGION

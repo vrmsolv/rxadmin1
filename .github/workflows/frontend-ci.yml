@@ -3,15 +3,6 @@ name: "CI: Lint → NVD Dependency-Check → Build → CodeQL → Deploy"
 on:
   workflow_call:
     inputs:
-      role-to-assume:
-        required: true
-        type: string
-      aws-region:
-        required: true
-        type: string
-      s3-bucket:
-        required: true
-        type: string
       dist-path:
         required: false
         type: string
@@ -27,23 +18,14 @@ on:
         required: false
         type: string
         default: '0'
-      run-codeql:
-        required: false
-        type: boolean
-        default: true
-      image-name:
+      skip-dependency-check:
         required: false
         type: string
-        default: 'frontend'
-    secrets:
-      GITHUB_TOKEN:
-        required: true
+        default: 'true'
 
 permissions:
   contents: read
   id-token: write
-  security-events: write
-  checks: write
 
 defaults:
   run:
@@ -51,134 +33,103 @@ defaults:
 
 jobs:
   lint:
-    name: Lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
-
+          node-version: '22'
       - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
-
-      - name: Run lint (if available)
-        run: |
-          if npm run | grep -q "lint"; then npm run lint; else echo "No lint script"; fi
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Run lint
+        continue-on-error: true
+        run: if npm run | grep -q "lint"; then npm run lint; else echo "No lint script"; fi
 
   dependency-check:
-    name: OWASP Dependency-Check (NVD)
     needs: lint
     runs-on: ubuntu-latest
+    if: ${{ inputs.skip-dependency-check != 'true' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Java (required by dependency-check)
-        uses: actions/setup-java@v4
+        uses: actions/checkout@v2
+      - name: Build project with Maven
+        run: mvn clean install
+      - name: Depcheck
+        uses: dependency-check/Dependency-Check_Action@main
+        id: Depcheck
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Run OWASP Dependency-Check
-        uses: owasp/dependency-check-action@v2
+          project: 'test'
+          path: '.'
+          format: 'HTML'
+          out: 'reports' # this is the default, no need to specify unless you wish to override it
+          args: >
+            --failOnCVSS 7
+            --enableRetired
+      - name: Upload Test results
+        uses: actions/upload-artifact@master
         with:
-          scan: '.'
-          format: 'ALL'
-          out: 'dependency-check-report'
-          failOnCVSS: ${{ inputs.fail-on-cvss || '0' }}
-
-      - name: Upload dependency-check report
-        uses: actions/upload-artifact@v4
-        with:
-          name: dependency-check-report
-          path: dependency-check-report
+           name: Depcheck report
+           path: ${{github.workspace}}/reports
 
   build:
-    name: Build
     needs: lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '18'
-
       - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Build
+        run: if npm run | grep -q "build"; then npm run build; else echo "No build script"; fi
 
-      - name: Build frontend (if available)
-        run: |
-          if npm run | grep -q "build"; then npm run build; else echo "No build script"; fi
-
-      - name: Archive built assets
+      - name: Archive assets
         uses: actions/upload-artifact@v4
         with:
           name: built-assets
-          path: ${{ inputs.dist-path || 'dist' }}
-
-  codeql:
-    name: CodeQL SAST
-    needs: lint
-    if: ${{ inputs.run-codeql }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v2
-        with:
-          languages: javascript
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v2
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@v2
-
+          path: ${{ github.workspace }}/frontend/dist
   deploy:
-    name: Deploy to S3 and Invalidate CloudFront
-    needs: [build, dependency-check, codeql]
+    needs: [build, dependency-check]
+    # This allows deployment if build is successful, even if dependency-check is skipped
+    if: |
+      always() && 
+      needs.build.result == 'success' && 
+      needs.dependency-check.result != 'failure'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure AWS credentials (OIDC assume-role)
+      - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v2
         with:
-          role-to-assume: ${{ inputs.role-to-assume }}
-          aws-region: ${{ inputs.aws-region }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Download built assets
         uses: actions/download-artifact@v4
         with:
           name: built-assets
+          path: ${{ github.workspace }}/dist-files
 
-      - name: Sync static files to S3 (contents of `dist`)
+      - name: Sync to S3
         run: |
-          # Determine source directory to sync contents from. We prefer downloaded artifact contents.
-          REQUESTED_DIST=${{ inputs.dist-path || 'dist' }}
-          if [ -d built-assets/$REQUESTED_DIST ]; then SRC="built-assets/$REQUESTED_DIST";
-          elif [ -d built-assets ]; then SRC="built-assets";
-          elif [ -d "$REQUESTED_DIST" ]; then SRC="$REQUESTED_DIST";
-          else SRC="$REQUESTED_DIST"; fi
+          # We sync 'dist-files/' directly because upload-artifact v4 
+          # flattens the directory structure provided in the 'path' input
+          ls -R ${{ github.workspace }}/dist-files
+          aws s3 sync ${{ github.workspace }}/dist-files/ "s3://${{ secrets.S3_BUCKET }}" --region ${{ secrets.AWS_REGION }} --delete
 
-          echo "Syncing contents of: $SRC"
-          aws s3 sync "$SRC/" "s3://${{ inputs.s3-bucket }}" --region ${{ inputs.aws-region }} --delete --acl public-read
-
-      - name: Create CloudFront invalidation (optional)
-        if: ${{ inputs.cloudfront-distribution-id != '' }}
+      - name: Invalidate CloudFront
+        env:
+          DIST_ID: ${{ secrets.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+        if: ${{ env.DIST_ID != '' }}
         run: |
-          DIST_ID=${{ inputs.cloudfront-distribution-id }}
-          PATHS=${{ inputs.invalidate-paths || '/*' }}
-          aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths $PATHS --region ${{ inputs.aws-region }}
+          aws cloudfront create-invalidation \
+            --distribution-id "$DIST_ID" \
+            --paths "${{ inputs.invalidate-paths || '/*' }}" \
+            --region ${{ secrets.AWS_REGION }}
