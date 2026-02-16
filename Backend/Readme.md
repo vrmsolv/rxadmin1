@@ -17,6 +17,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate
 ```
 
+
 ### 3. Install Dependencies
 ```powershell
 pip install -r requirements.txt
