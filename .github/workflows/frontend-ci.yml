@@ -43,6 +43,7 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
       - name: Run lint
         continue-on-error: true
         run: if npm run | grep -q "lint"; then npm run lint; else echo "No lint script"; fi
@@ -83,8 +84,19 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '18'
+
       - name: Install dependencies
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Create .env.production file
+        # This step creates the file and appends the variables
+        run: |
+          echo "VITE_API_URL=${{ vars.VITE_API_URL }}" > .env.production
+          echo "VITE_APP_NAME=${{ vars.VITE_APP_NAME }}" >> .env.production
+          echo "VITE_APP_VERSION=${{ vars.VITE_APP_VERSION }}" >> .env.production
+          
+          echo "Successfully created .env.production with the following variables:"
+          
       - name: Build
         run: if npm run | grep -q "build"; then npm run build; else echo "No build script"; fi
 
