@@ -34,7 +34,7 @@ DATABASE_URL=postgresql://user:password@localhost:5432/asset_db
 ### 5. Run the Server
 ```powershell
 cd ..
-python -m uvicorn Backend.fastapi_main:app --reload --port 4000
+python -m uvicorn Backend.fastapi_main:app --reload --port 8000
 ```
 
 ### 6. Access API
