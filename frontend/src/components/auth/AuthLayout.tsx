@@ -29,11 +29,11 @@ export interface AuthLayoutProps {
   subtitle: string;
   /** Optional countdown text for MFA pages */
   countdown?: number;
-  /** Brand name to display (default: "MassRx") */
+  /** Brand name to display (default: "RxApps360") */
   brandName?: string;
   /** Client logo URL (left panel) */
   clientLogoUrl?: string;
-  /** Mass logo URL (right panel brand section) */
+  /** Product logo URL (right panel brand section) */
   massLogoUrl?: string;
   /** Show offline indicator (default: true) */
   showOfflineIndicator?: boolean;
@@ -63,9 +63,9 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
   title,
   subtitle,
   countdown,
-  brandName = 'MassRx',
+  brandName: _brandName,
   clientLogoUrl = '/images/md-and.svg.png',
-  massLogoUrl = '/images/mass-logo.png',
+  massLogoUrl = '/images/rxapps360-logo.png',
   showOfflineIndicator = true,
   className = '',
   compact = false,
@@ -131,11 +131,10 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
               <div className={styles.massLogo}>
                 <img
                   src={massLogoUrl}
-                  alt="MASS Technologies"
+                  alt="RxApps360"
                   className={styles.logoImage}
                 />
               </div>
-              <span className={styles.brandText}>{brandName}</span>
             </div>
 
             {/* Welcome/Title Section */}

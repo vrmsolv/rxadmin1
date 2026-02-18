@@ -47,10 +47,10 @@ SELECT setval(pg_get_serial_sequence('auth.client_modules', 'client_module_id'),
 -- =====================
 INSERT INTO auth."modules" ("module_id", "module_name", "display_name", "description", "is_active", "icon", "color", "display_order")
 VALUES
-  (1, 'RxAdmin', 'Rx Admin', 'User and client administration module', TRUE, 'users', 'blue', 10),
-  (2, 'RxAsset', 'Rx Asset', 'Asset tracking and management', TRUE, 'box', 'green', 20),
-  (3, 'RxCatalog', 'Rx Catalog', 'Product catalog management', TRUE, 'book', 'purple', 30),
-  (4, 'RxPlan', 'Rx Plan', 'Planning and scheduling', TRUE, 'calendar', 'orange', 40)
+  (1, 'RxAdmin', 'Rx Admin', 'User and client administration module', TRUE, 'users', '#3B82F6', 10),
+  (2, 'RxAsset', 'Rx Asset', 'Asset tracking and management', TRUE, 'box', '#22C55E', 20),
+  (3, 'RxCatalog', 'Rx Catalog', 'Product catalog management', TRUE, 'book', '#A855F7', 30),
+  (4, 'RxPlan', 'Rx Plan', 'Planning and scheduling', TRUE, 'calendar', '#F97316', 40)
 ON CONFLICT ("module_id") DO NOTHING;
 SELECT setval(pg_get_serial_sequence('auth.modules', 'module_id'), (SELECT COALESCE(MAX(module_id), 1) FROM auth."modules"), true);
 

@@ -79,30 +79,12 @@
 .logoSection {
   display: flex;
   align-items: center;
-  gap: 12px;
 }
 
-.logoMark {
-  width: 40px;
-  height: 40px;
-  background: var(--primary-gradient);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-weight: 700;
-  font-size: 16px;
-  box-shadow: 0 2px 8px rgba(34, 175, 245, 0.3);
-}
-
-.logoText {
-  font-size: 20px;
-  font-weight: 700;
-  background: var(--primary-gradient);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+.headerLogo {
+  height: 36px;
+  width: auto;
+  object-fit: contain;
 }
 
 /* Header Actions */
@@ -614,44 +596,6 @@
 }
 
 /* ============================================
-   PENDING APPROVAL BANNER
-   ============================================ */
-
-.pendingBanner {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 20px;
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
-  border-left: 4px solid #f59e0b;
-  border-radius: var(--radius-md);
-  margin-bottom: 24px;
-}
-
-.pendingBannerIcon {
-  color: #d97706;
-  flex-shrink: 0;
-}
-
-.pendingBannerContent {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.pendingBannerTitle {
-  font-size: 15px;
-  font-weight: 600;
-  color: #92400e;
-}
-
-.pendingBannerText {
-  font-size: 13px;
-  color: #a16207;
-}
-
-/* ============================================
    CONTINUE BANNER
    ============================================ */
 
@@ -786,8 +730,8 @@
     height: 56px;
   }
 
-  .logoText {
-    display: none;
+  .headerLogo {
+    height: 28px;
   }
 
   .welcomeGreeting {

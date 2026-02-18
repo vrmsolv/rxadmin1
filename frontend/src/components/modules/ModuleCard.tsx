@@ -31,8 +31,18 @@ import {
   Wrench,
   PauseCircle,
   XCircle,
+  Users,
+  Box,
+  BookOpen,
+  CalendarDays,
+  Activity,
+  ShoppingCart,
+  AlertTriangle,
+  BarChart3,
+  Link2,
 } from 'lucide-react';
-import type { Module, ModuleStats, ModuleState } from '../../types/module.types';
+import type { LucideIcon } from 'lucide-react';
+import type { Module, ModuleStats, ModuleState, ModuleIconType } from '../../types/module.types';
 import styles from './ModuleCard.module.css';
 
 /**
@@ -123,7 +133,23 @@ const hexToRgb = (hex: string): string => {
 };
 
 /**
- * Get icon letters from module name
+ * Module icon map: ModuleIconType → Lucide component
+ * If a new module is added with an icon not in this map, letters are used as fallback.
+ */
+const MODULE_ICON_MAP: Partial<Record<ModuleIconType, LucideIcon>> = {
+  admin: Users,
+  asset: Box,
+  catalog: BookOpen,
+  plan: CalendarDays,
+  simulate: Activity,
+  order: ShoppingCart,
+  detect: AlertTriangle,
+  use: BarChart3,
+  integrate: Link2,
+};
+
+/**
+ * Get icon letters from module name (fallback when Lucide icon not available)
  */
 const getIconLetters = (name: string): string => {
   const words = name.replace('Rx', 'Rx ').split(' ').filter(Boolean);
@@ -241,7 +267,10 @@ const ModuleCardComponent: React.FC<ModuleCardProps> = ({
         {/* Module icon */}
         <div className={styles.cardIconWrapper}>
           <div className={styles.cardIcon}>
-            <span>{getIconLetters(module.name)}</span>
+            {MODULE_ICON_MAP[module.icon]
+              ? React.createElement(MODULE_ICON_MAP[module.icon]!, { size: 24, strokeWidth: 1.8 })
+              : <span>{getIconLetters(module.name)}</span>
+            }
           </div>
           {/* Status overlay - for non-licensed states */}
           {!isVisuallyActive && stateConfig.icon && (

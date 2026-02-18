@@ -1,5 +1,5 @@
 /**
- * MassRx Core - App Component
+ * RxApps360 - App Component
  * 
  * Root component with routing for authentication and module landing pages.
  * 

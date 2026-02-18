@@ -119,10 +119,10 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")  # Used for em
 # =============================================================================
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "RxAlembic")
+DB_NAME = os.getenv("DB_NAME", "rxasset")
 DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD")
-DB_SEARCH_PATH = os.getenv("DB_SEARCH_PATH", "common, asset, legacy, public")
+DB_SEARCH_PATH = os.getenv("DB_SEARCH_PATH", "auth")
 
 if not DB_PASSWORD:
     if IS_PRODUCTION:
@@ -136,7 +136,7 @@ if not DB_PASSWORD:
 # =============================================================================
 ASSET_DB_HOST = os.getenv("ASSET_DB_HOST", "localhost")
 ASSET_DB_PORT = os.getenv("ASSET_DB_PORT", "5432")
-ASSET_DB_NAME = os.getenv("ASSET_DB_NAME", "RxAlembic")
+ASSET_DB_NAME = os.getenv("ASSET_DB_NAME", "rxasset")
 ASSET_DB_USER = os.getenv("ASSET_DB_USER", "postgres")
 ASSET_DB_PASSWORD = os.getenv("ASSET_DB_PASSWORD")
 

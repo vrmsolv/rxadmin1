@@ -199,7 +199,7 @@ const Register: React.FC = () => {
   return (
     <AuthLayout
       title="Create Account"
-      subtitle="Enter your details to register for MassRx"
+      subtitle="Enter your details to register for RxApps360"
       compact={true}
       variant="register"
     >

@@ -20,8 +20,6 @@
 
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle } from 'lucide-react';
-
 // Context imports
 import { useAuth } from '../../contexts/AuthContext';
 import { useLicense } from '../../contexts/LicenseContext';
@@ -42,7 +40,7 @@ import { TOAST_MESSAGES } from '../../types/module.types';
 import styles from './ModuleLanding.module.css';
 
 /** LocalStorage key for last visited module */
-const LAST_VISITED_KEY = 'massrx_last_visited_module';
+const LAST_VISITED_KEY = 'rxapps360_last_visited_module';
 
 /**
  * Show quick stats on module cards.
@@ -126,10 +124,10 @@ const ModuleLanding: React.FC = () => {
   /**
    * Check if user has role access for a module
    *
-   * If user has no role at all (pending approval), they cannot access ANY module.
+   * Currently only RxAdmin uses requiredRole ('admin').
+   * Other modules will handle their own role checks when they load.
    */
   const hasRoleAccess = useCallback((requiredRole: string): boolean => {
-    // Pending approval users have no access to any module
     if (!user?.role) return false;
     return user.role === requiredRole;
   }, [user?.role]);
@@ -228,12 +226,9 @@ const ModuleLanding: React.FC = () => {
     }
   }, [lastVisitedModule, isLicensed, hasRoleAccess, handleModuleClick]);
 
-  // Check if user is pending approval (LDAP user with no role)
-  const isPendingApproval = !user?.role;
-
   // User display info
   const userEmail = user?.email || 'User';
-  const userRole = user?.role || (isPendingApproval ? 'Pending Approval' : 'User');
+  const userRole = user?.role || 'User';
   const userName = userEmail.split('@')[0];
   const userInitials = userName.slice(0, 2).toUpperCase();
 
@@ -262,8 +257,11 @@ const ModuleLanding: React.FC = () => {
         <div className={styles.headerInner}>
           {/* Logo */}
           <div className={styles.logoSection}>
-            <div className={styles.logoMark}>M</div>
-            <span className={styles.logoText}>MassRx</span>
+            <img
+              src="/images/rxapps360-logo.png"
+              alt="RxApps360"
+              className={styles.headerLogo}
+            />
           </div>
 
           {/* Facility Selector - Shows when user has multiple facilities */}
@@ -427,45 +425,27 @@ const ModuleLanding: React.FC = () => {
                 {getGreeting()}, <span className={styles.welcomeName}>{userName}</span>
               </h1>
               <p className={styles.welcomeSubtitle}>
-                {isPendingApproval
-                  ? 'Your account is pending approval'
-                  : 'Select a module to continue your healthcare management workflow'}
+                Select a module to continue your healthcare management workflow
               </p>
             </div>
             {/* Quick Actions */}
-            {!isPendingApproval && (
-              <div className={styles.quickActions}>
-                <button
-                  className={styles.quickActionButton}
-                  onClick={() => navigate('/rxasset/work-orders/new')}
-                  title="Create a new work order"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                  Create Work Order
-                </button>
-              </div>
-            )}
+            <div className={styles.quickActions}>
+              <button
+                className={styles.quickActionButton}
+                onClick={() => navigate('/rxasset/work-orders/create')}
+                title="Create a new work order"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Create Work Order
+              </button>
+            </div>
           </div>
         </section>
 
-        {/* Pending Approval Banner */}
-        {isPendingApproval && (
-          <div className={styles.pendingBanner}>
-            <AlertTriangle size={24} className={styles.pendingBannerIcon} />
-            <div className={styles.pendingBannerContent}>
-              <span className={styles.pendingBannerTitle}>Account Pending Approval</span>
-              <span className={styles.pendingBannerText}>
-                Your account has been created but you don&apos;t have access to any modules yet.
-                Please contact your administrator to request access.
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Continue Banner - hidden for pending approval users */}
-        {lastVisitedModule && !isPendingApproval && (
+        {/* Continue Banner */}
+        {lastVisitedModule && (
           <div
             className={styles.continueBanner}
             style={{ '--banner-color': lastVisitedModule.color } as React.CSSProperties}
