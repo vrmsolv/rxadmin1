@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: rxadmin_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rxasset
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rxasset"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rxadmin_network
+
+  # Backend Service
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rxadmin_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # Environment Mode
+      ENV_MODE: development
+      
+      # Security
+      SECRET_KEY: 84e4331929b70296a932cb5f6280f280b7f11d98d1a84c7b0a1c124ed491bb32
+      
+      # JWT
+      JWT_ALGORITHM: HS256
+      JWT_ISSUER: rxmass
+      JWT_AUDIENCE: rxmass-users
+      JWT_EXPIRY_HOURS: 12
+      
+      # Cookie
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: lax
+      
+      # CORS
+      CORS_ORIGINS: http://localhost:5173,http://localhost:5200,http://localhost:5300
+      FRONTEND_URL: http://localhost:5173
+      
+      # Database Settings (connecting to postgres service)
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: rxasset
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_SEARCH_PATH: "auth"
+      
+      # Async Database (same as sync for this setup)
+      ASSET_DB_HOST: postgres
+      ASSET_DB_PORT: 5432
+      ASSET_DB_NAME: rxasset
+      ASSET_DB_USER: postgres
+      ASSET_DB_PASSWORD: postgres
+      ASSET_DB_SCHEMAS: "auth"
+      
+      # SMTP (optional)
+      SMTP_HOST: smtp.gmail.com
+      SMTP_PORT: 587
+      SMTP_USER: support@masstcs.com
+      SMTP_PASSWORD: "dusi avqj ywii gvqp"
+      SMTP_USE_TLS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - rxadmin_network
+    volumes:
+      # Mount .env file if you want to override environment variables
+      - ./Backend/.env:/app/Backend/.env:ro
+
+networks:
+  rxadmin_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local

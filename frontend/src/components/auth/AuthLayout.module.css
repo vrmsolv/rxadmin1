@@ -1,0 +1,1359 @@
+/**
+ * AuthLayout.module.css
+ * 
+ * Shared styles for authentication layout.
+ * Used by: Login, Register, MFA, MFAEnroll, ForgotPassword, ResetPassword
+ */
+
+/* Global styles for auth pages */
+:global(html),
+:global(body) {
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  height: 100vh;
+  width: 100vw;
+}
+
+/* Main Content Container */
+.authContent {
+  position: fixed;
+  overflow: hidden;
+  min-height: 100vh;
+  max-height: 100vh;
+  width: 100vw;
+  max-width: 100vw;
+  top: 0;
+  left: 0;
+}
+
+/* Animated Gradient Background */
+.authBackground {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(225deg, #22aff5 2.8%, #41d4c5 50%, #62f797 97.8%);
+  background-size: 400% 400%;
+  animation: gradientShift 15s ease infinite;
+  z-index: 0;
+}
+
+@keyframes gradientShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* Flowing Waves Overlay */
+.flowingWaves {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: 
+    radial-gradient(ellipse at 20% 50%, #22aff577 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, #62f79672 0%, transparent 50%),
+    radial-gradient(ellipse at 40% 80%, #2f3b523a 0%, transparent 50%);
+  animation: waveFlow 60s ease-in-out infinite;
+}
+
+@keyframes waveFlow {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  33% { transform: translateY(-20px) scale(1.05); }
+  66% { transform: translateY(10px) scale(0.95); }
+}
+
+/* Grid Layout */
+.authGrid {
+  min-height: 100vh;
+  max-height: 100vh;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 100vw;
+  overflow: hidden;
+}
+
+.authRow {
+  min-height: 100vh;
+  max-height: 100vh;
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Left Panel - Client Logo */
+.leftPanel {
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(15px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 60px 40px;
+  position: relative;
+  overflow: hidden;
+  width: 42%;
+  flex-shrink: 0;
+  max-height: 100vh;
+}
+
+.clientLogo {
+  width: 100%;
+  max-width: 450px;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.logoImage {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+/* Right Panel - Form Content */
+.rightPanel {
+  box-sizing: border-box;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 60px;
+  position: relative;
+  width: 58%;
+  flex-shrink: 0;
+  overflow-y: auto;
+  max-height: 100vh;
+}
+
+/* Brand Section (Top Right) - Fixed position, stays when scrolling */
+.brandSection {
+  position: fixed;
+  top: 24px;
+  right: 40px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 100;
+  background: #ffffff;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.massLogo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.massLogo img {
+  height: 32px;
+  width: auto;
+  object-fit: contain;
+}
+
+.brandText {
+  font-size: 20px;
+  font-weight: 600;
+  color: #333;
+}
+
+/* Welcome/Title Section */
+.welcomeSection {
+  text-align: center;
+  margin-bottom: 40px;
+  max-width: 400px;
+  width: 100%;
+}
+
+.welcomeTitle {
+  font-size: 48px;
+  font-weight: 300;
+  margin: 0 0 20px 0;
+  color: #1a1a1a;
+  letter-spacing: -1px;
+}
+
+.welcomeSubtitle {
+  font-size: 16px;
+  color: #595959; /* WCAG AA compliant - contrast 7:1 */
+  margin: 0;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.countdown {
+  font-size: 14px;
+  color: #595959;
+  margin-top: 10px;
+}
+
+/* Form Container */
+.formContainer {
+  max-width: 400px;
+  width: 100%;
+}
+
+/* ============================
+   COMPACT VARIANTS
+   For pages with more fields (Register, MFAEnroll)
+   Space between fields allows error to appear without shifting content above
+   ============================ */
+
+.welcomeSectionCompact {
+  text-align: center;
+  margin-bottom: 24px;
+  max-width: 400px;
+  width: 100%;
+}
+
+.welcomeTitleCompact {
+  font-size: 42px;
+  font-weight: 300;
+  margin: 0 0 10px 0;
+  color: #1a1a1a;
+  letter-spacing: -1px;
+}
+
+.welcomeSubtitleCompact {
+  font-size: 15px;
+  color: #595959;
+  margin: 0;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.formContainerCompact {
+  max-width: 400px;
+  width: 100%;
+}
+
+/* Space between fields - error appears within this gap */
+.formContainerCompact .inputGroup {
+  margin-bottom: 24px;
+  position: relative;
+}
+
+/* Error message positioned absolutely - appears in gap, doesn't add to layout */
+.formContainerCompact .errorMessage {
+  position: absolute;
+  bottom: -20px;
+  left: 0;
+  margin: 0;
+}
+
+/* Password strength - inline, pushes content down */
+.formContainerCompact .strengthIndicator {
+  margin-top: 6px;
+}
+
+/* Caps lock warning - INLINE, pushes content down */
+.formContainerCompact .capsLockWarning {
+  margin-top: 6px;
+}
+
+.formContainerCompact .primaryButton {
+  margin-top: 30px;
+  margin-bottom: 12px;
+}
+
+.formContainerCompact .footerLink {
+  margin-top: 8px;
+}
+
+/* Right panel for compact - align to TOP so content only moves down */
+.rightPanelCompact {
+  justify-content: flex-start !important;
+  padding-top: 70px !important;
+}
+
+/* Hide scrollbar but allow scrolling if needed */
+.rightPanelNoScrollbar {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.rightPanelNoScrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* ============================
+   LOGIN PAGE SPECIFIC
+   ============================ */
+
+.rightPanelLogin {
+  padding-top: 120px !important;
+}
+
+.welcomeSubtitleLogin {
+  margin-bottom: 20px !important;
+}
+
+.loginButtonMargin {
+  margin-top: 18px !important;
+}
+
+.formExtrasLogin {
+  margin-top: -8px !important;
+  margin-bottom: 12px !important;
+}
+
+/* ============================
+   REGISTER PAGE SPECIFIC
+   ============================ */
+
+.rightPanelRegister {
+  padding-top: 70px !important;
+}
+
+.welcomeSubtitleRegister {
+  margin-bottom: 16px !important;
+}
+
+.registerButton {
+  margin-top: 30px !important;
+  margin-bottom: 12px !important;
+}
+
+.registerInputGroup {
+  margin-bottom: 24px !important;
+}
+
+/* ============================
+   MFA PAGE SPECIFIC
+   ============================ */
+
+.rightPanelMfa {
+  padding-top: 90px !important;
+}
+
+.welcomeSubtitleMfa {
+  margin-bottom: 16px !important;
+}
+
+.mfaButton {
+  margin-bottom: -12px !important;
+}
+
+.mfaInputGroup {
+  margin-bottom: -4px !important;
+}
+
+/* ============================
+   MFA ENROLL PAGE SPECIFIC
+   ============================ */
+
+.rightPanelMfaEnroll {
+  padding-top: 60px !important;
+}
+
+.welcomeSubtitleMfaEnroll {
+  margin-bottom: 12px !important;
+}
+
+.mfaEnrollButton {
+  margin-bottom: -8px !important;
+}
+
+/* Progress Indicator */
+.progressIndicator {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.progressStep {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.progressStepActive {
+  background: #4ecdc4;
+  color: #fff;
+}
+
+.progressStepInactive {
+  background: #e5e5e5;
+  color: #999;
+}
+
+.progressLine {
+  width: 20px;
+  height: 2px;
+}
+
+.progressLineActive {
+  background: #4ecdc4;
+}
+
+.progressLineInactive {
+  background: #e5e5e5;
+}
+
+.progressLabel {
+  color: #333;
+}
+
+.progressLabelInactive {
+  color: #999;
+}
+
+/* QR Code Container */
+.qrCodeContainer {
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.qrCodeBox {
+  background: #fff;
+  padding: 12px;
+  border-radius: 8px;
+  display: inline-block;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+/* Setup Key */
+.setupKeyContainer {
+  margin-bottom: 12px;
+}
+
+.setupKeyLabel {
+  font-size: 13px;
+  color: #666;
+  margin-bottom: 6px;
+  text-align: center;
+}
+
+.setupKeyBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f5f5f5;
+  padding: 8px 12px;
+  border-radius: 8px;
+  justify-content: center;
+}
+
+.setupKeyCode {
+  font-family: monospace;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  word-break: break-all;
+}
+
+.copyButton {
+  background: #4ecdc4;
+  color: #fff;
+  border: none;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+
+.copyButton:hover {
+  background: #3dbdb5;
+}
+
+.copyButtonSuccess {
+  background: #10b981 !important;
+}
+
+/* Backup Checkbox */
+.backupCheckbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.backupCheckbox input {
+  cursor: pointer;
+}
+
+.backupWarning {
+  font-size: 11px;
+  color: #f59e0b;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+/* Loading State */
+.loadingContainer {
+  text-align: center;
+  padding: 40px;
+}
+
+.loadingText {
+  color: #666;
+  margin-top: 16px;
+}
+
+/* ============================
+   FORGOT PASSWORD PAGE SPECIFIC
+   ============================ */
+
+.rightPanelForgotPassword {
+  padding-top: 120px !important;
+}
+
+.welcomeSubtitleForgotPassword {
+  margin-bottom: 20px !important;
+}
+
+.forgotPasswordButton {
+  margin-bottom: 8px !important;
+}
+
+.forgotPasswordInputGroup {
+  margin-bottom: 24px !important;
+}
+
+/* ============================
+   RESET PASSWORD PAGE SPECIFIC
+   ============================ */
+
+.rightPanelResetPassword {
+  padding-top: 100px !important;
+}
+
+.welcomeSubtitleResetPassword {
+  margin-bottom: 20px !important;
+}
+
+.resetPasswordButton {
+  margin-bottom: 8px !important;
+}
+
+.resetPasswordInputGroup {
+  margin-bottom: 24px !important;
+}
+
+.infoNote {
+  font-size: 13px;
+  color: #999;
+  margin-bottom: 24px;
+  text-align: center;
+}
+
+/* ============================
+   SHARED FORM STYLES
+   ============================ */
+
+/* Input Groups */
+.inputGroup {
+  margin-bottom: 16px;
+}
+
+.inputLabel {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 8px;
+}
+
+.inputWrapper {
+  position: relative;
+}
+
+.styledInput {
+  width: 100%;
+  height: 56px;
+  padding: 16px 20px;
+  padding-right: 3rem;
+  border: 2px solid #e5e5e5;
+  border-radius: 12px;
+  font-size: 16px;
+  background: #fafafa;
+  color: #333;
+  transition: all 0.3s ease;
+  box-sizing: border-box;
+}
+
+.styledInput:focus {
+  outline: none;
+  border-color: #4ecdc4;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.1);
+}
+
+.styledInput::placeholder {
+  color: #757575; /* WCAG AA compliant */
+}
+
+.styledInput.error {
+  border-color: #ef4444;
+  background: #fff5f5;
+}
+
+/* Password Toggle Button */
+.passwordToggle {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #666;
+  font-size: 20px;
+  padding: 8px; /* Increased for touch target */
+  min-width: 44px; /* WCAG touch target */
+  min-height: 44px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  transition: all 0.2s ease;
+}
+
+.passwordToggle:hover {
+  color: #333;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.passwordToggle:focus {
+  outline: 2px solid #4ecdc4;
+  outline-offset: 2px;
+}
+
+/* Error Message */
+.errorMessage {
+  font-size: 13px;
+  color: #dc2626; /* WCAG AA compliant on white */
+  margin-top: 4px;
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Primary Button */
+.primaryButton {
+  max-width: 400px;
+  width: 100%;
+  padding: 18px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  margin-bottom: 16px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  background: 
+    radial-gradient(ellipse at 20% 50%, #22aff577 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, #62f79672 0%, transparent 50%),
+    radial-gradient(ellipse at 40% 80%, #2f3b523a 0%, transparent 50%),
+    linear-gradient(225deg, #22aff5 2.8%, #41d4c5 50%, #62f797 97.8%);
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.primaryButton:hover:not(:disabled) {
+  transform: scale(1.01);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+}
+
+.primaryButton:focus {
+  outline: 2px solid #333;
+  outline-offset: 2px;
+}
+
+.primaryButton:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+/* Secondary Button (LDAP, SSO, alternative actions) */
+.secondaryButton {
+  max-width: 400px;
+  width: 100%;
+  padding: 0 18px;
+  border: 2px solid #e5e5e5;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #374151;
+  background: #f9fafb;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-decoration: none;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.secondaryButton:hover {
+  border-color: #4ecdc4;
+  background: #fff;
+  color: #333;
+}
+
+.secondaryButton:focus {
+  outline: 2px solid #4ecdc4;
+  outline-offset: 2px;
+}
+
+/* SSO Provider Button (matches primary gradient, styled as <a> tag) */
+.ssoButton {
+  max-width: 400px;
+  width: 100%;
+  padding: 18px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  margin-bottom: 10px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  background:
+    radial-gradient(ellipse at 20% 50%, #22aff577 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, #62f79672 0%, transparent 50%),
+    radial-gradient(ellipse at 40% 80%, #2f3b523a 0%, transparent 50%),
+    linear-gradient(225deg, #22aff5 2.8%, #41d4c5 50%, #62f797 97.8%);
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  line-height: 1;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.ssoButton:hover {
+  transform: scale(1.01);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  color: #fff;
+  text-decoration: none;
+}
+
+.ssoButton:focus {
+  outline: 2px solid #333;
+  outline-offset: 2px;
+}
+
+.ssoIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Divider (OR separator between login options) */
+.divider {
+  display: flex;
+  align-items: center;
+  margin: 1.5rem 0;
+  gap: 1rem;
+  max-width: 400px;
+  width: 100%;
+}
+
+.dividerLine {
+  flex: 1;
+  height: 1px;
+  background: #e5e5e5;
+}
+
+.dividerText {
+  color: #6b7280;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* OTP Input - centered with letter spacing */
+.otpInput {
+  text-align: center;
+  letter-spacing: 0.3em;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.otpInput::placeholder {
+  letter-spacing: normal;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+/* Loading Content */
+.loadingContent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.loadingContent span {
+  line-height: 20px;
+}
+
+/* Spinner */
+.spinner {
+  border: 4px solid rgba(59, 130, 246, 0.3);
+  border-top: 4px solid #3b82f6;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+/* Form Extras (Forgot Password, etc.) */
+.formExtras {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin: 24px 0 32px 0;
+}
+
+.link {
+  color: #333;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.3s ease;
+}
+
+.link:hover {
+  color: #4ecdc4;
+  text-decoration: underline;
+}
+
+.link:focus {
+  outline: 2px solid #4ecdc4;
+  outline-offset: 2px;
+}
+
+/* Footer Link (Already have account, etc.) */
+.footerLink {
+  text-align: center;
+  margin-top: 16px;
+  font-size: 14px;
+  color: #595959;
+}
+
+.footerLink a {
+  color: #333;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.footerLink a:hover {
+  color: #4ecdc4;
+  text-decoration: underline;
+}
+
+/* Checkbox */
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  color: #333;
+}
+
+.checkbox input {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+  accent-color: #4ecdc4;
+}
+
+/* Caps Lock Warning - inline, below input */
+.capsLockWarning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #f59e0b;
+  margin-top: 6px;
+}
+
+/* Caps Lock Warning - inside input (keep for other pages if needed) */
+.capsLockWarningFloating {
+  position: absolute;
+  top: 50%;
+  right: 44px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 2px 6px;
+  border-radius: 3px;
+  z-index: 5;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Password Strength Indicator */
+.strengthIndicator {
+  margin-top: 12px;
+}
+
+.strengthBar {
+  height: 4px;
+  background: #e5e5e5;
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+/* Floating Password Strength - doesn't affect layout */
+.strengthIndicatorFloating {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: #fff;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 100;
+  animation: fadeIn 0.2s ease;
+}
+
+.strengthIndicatorFloating::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 20px;
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  border-left: 1px solid #e5e5e5;
+  border-top: 1px solid #e5e5e5;
+  transform: rotate(45deg);
+}
+
+.strengthFill {
+  height: 100%;
+  transition: all 0.3s ease;
+  border-radius: 2px;
+}
+
+.strengthFill.weak { width: 25%; background: #ef4444; }
+.strengthFill.fair { width: 50%; background: #f59e0b; }
+.strengthFill.good { width: 75%; background: #22c55e; }
+.strengthFill.strong { width: 100%; background: #10b981; }
+
+.requirementList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 12px;
+}
+
+.requirementList li {
+  padding: 2px 0;
+  color: #999;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.requirementList li::before {
+  content: '○';
+  font-size: 8px;
+}
+
+.requirementList li.valid {
+  color: #22c55e;
+}
+
+.requirementList li.valid::before {
+  content: '●';
+}
+
+/* Session Timeout Warning */
+.timeoutWarning {
+  background: #fef3cd;
+  border: 1px solid #ffc107;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: #856404;
+  animation: pulse 1s ease infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.8; }
+}
+
+.timeoutWarning.critical {
+  background: #f8d7da;
+  border-color: #f5c6cb;
+  color: #721c24;
+}
+
+/* Screen Reader Only */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================
+   SUCCESS ANIMATIONS
+   ============================ */
+
+.successIcon {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: #10b981;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 24px;
+  font-size: 40px;
+  color: #fff;
+  animation: successPop 0.5s ease;
+}
+
+@keyframes successPop {
+  0% { transform: scale(0); opacity: 0; }
+  50% { transform: scale(1.2); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.successCheckmark {
+  animation: checkmarkDraw 0.3s ease 0.2s forwards;
+  stroke-dasharray: 50;
+  stroke-dashoffset: 50;
+}
+
+@keyframes checkmarkDraw {
+  to { stroke-dashoffset: 0; }
+}
+
+.fadeInUp {
+  animation: fadeInUp 0.4s ease;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ============================
+   PENDING APPROVAL PAGE
+   ============================ */
+
+.pendingIcon {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 24px;
+  color: #fff;
+  animation: successPop 0.5s ease;
+}
+
+.pendingMessage {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+.pendingMessageText {
+  color: #595959;
+  line-height: 1.6;
+  margin-bottom: 1rem;
+}
+
+.infoBox {
+  background: #f3f4f6;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 2rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.infoBoxIcon {
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.infoBoxText {
+  color: #374151;
+  font-size: 0.875rem;
+}
+
+.pageTransition {
+  animation: pageSlideIn 0.3s ease;
+}
+
+@keyframes pageSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* ============================
+   LOADING SKELETONS
+   ============================ */
+
+.skeleton {
+  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.5s infinite;
+  border-radius: 8px;
+}
+
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeletonInput {
+  height: 56px;
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+.skeletonButton {
+  height: 58px;
+  width: 100%;
+  margin-bottom: 16px;
+}
+
+.skeletonText {
+  height: 16px;
+  width: 60%;
+  margin: 0 auto 12px;
+}
+
+.skeletonTitle {
+  height: 48px;
+  width: 80%;
+  margin: 0 auto 20px;
+}
+
+.skeletonQr {
+  width: 200px;
+  height: 200px;
+  margin: 0 auto 24px;
+}
+
+/* ============================
+   OFFLINE INDICATOR
+   ============================ */
+
+.offlineBanner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: #ef4444;
+  color: #fff;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  z-index: 10000;
+  animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.offlineBanner.online {
+  background: #10b981;
+  animation: slideDown 0.3s ease;
+}
+
+.offlineIcon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Adjust content when offline banner is shown */
+.authContent.hasOfflineBanner {
+  padding-top: 48px;
+}
+
+
+/* ============================
+   RESPONSIVE DESIGN
+   ============================ */
+
+@media (max-width: 992px) {
+  .leftPanel {
+    padding: 40px 30px;
+  }
+
+  .rightPanel {
+    padding: 40px;
+  }
+
+  .brandSection {
+    top: 20px;
+    right: 40px;
+  }
+
+  .welcomeTitle {
+    font-size: 42px;
+  }
+}
+
+@media (max-width: 768px) {
+  .authRow {
+    flex-direction: column;
+  }
+
+  .leftPanel {
+    width: 100%;
+    min-height: 30vh;
+    max-height: 30vh;
+    padding: 40px 30px;
+    text-align: center;
+    align-items: center;
+  }
+
+  .clientLogo {
+    max-width: 300px;
+  }
+
+  .rightPanel {
+    width: 100%;
+    min-height: 70vh;
+    max-height: 70vh;
+    padding: 40px 30px;
+  }
+
+  .brandSection {
+    position: static;
+    margin-bottom: 30px;
+  }
+
+  .welcomeSection {
+    margin-bottom: 30px;
+  }
+
+  .welcomeTitle {
+    font-size: 36px;
+  }
+}
+
+@media (max-width: 480px) {
+  .leftPanel {
+    padding: 30px 20px;
+    min-height: 25vh;
+    max-height: 25vh;
+  }
+
+  .clientLogo {
+    max-width: 250px;
+  }
+
+  .rightPanel {
+    padding: 30px 20px;
+  }
+
+  .welcomeTitle {
+    font-size: 32px;
+  }
+
+  .formExtras {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .styledInput {
+    font-size: 16px; /* Prevents iOS zoom */
+  }
+}

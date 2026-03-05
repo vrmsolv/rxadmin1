@@ -1,0 +1,42 @@
+name: Dispatch Sub-Stages
+
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v2
+        id: filter
+        with:
+          filters: |
+            frontend: ['frontend/**']
+            backend: ['Backend/**']
+
+  call-frontend:
+    needs: detect
+    if: needs.detect.outputs.frontend == 'true'
+    uses: ./.github/workflows/frontend-ci.yml
+    with:
+      dist-path: 'dist'
+    secrets: inherit
+
+  call-backend:
+    needs: detect
+    if: needs.detect.outputs.backend == 'true'
+    uses: ./.github/workflows/backend-ci.yml
+    with:
+      image-name: 'backend-api'
+    secrets: inherit

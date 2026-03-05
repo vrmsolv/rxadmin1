@@ -1,0 +1,87 @@
+title = "Custom Gitleaks Configuration"
+
+[[rules]]
+description = "AWS Access Key"
+regex = '''(A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}'''
+tags = ["key", "AWS"]
+id = "aws-access-key"
+
+[[rules]]
+description = "AWS Secret Key"
+regex = '''(?i)aws(.{0,20})?(?-i)['\"][0-9a-zA-Z\/+]{40}['\"]'''
+tags = ["key", "AWS"]
+id = "aws-secret-key"
+
+[[rules]]
+description = "GitHub Personal Access Token"
+regex = '''gh[pousr]_[a-zA-Z0-9]{36,255}'''
+tags = ["key", "Github"]
+id = "github-pat"
+
+[[rules]]
+description = "Google API Key"
+regex = '''AIza[0-9A-Za-z\\-_]{35}'''
+tags = ["key", "Google"]
+id = "google-api-key"
+
+[[rules]]
+description = "Slack"
+regex = '''xox[baprs]-([0-9a-zA-Z]{10,48})?'''
+tags = ["key", "Slack"]
+id = "slack"
+
+[[rules]]
+description = "Stripe"
+regex = '''(?i)(sk|pk)_(test|live)_[0-9a-zA-Z]{24}'''
+tags = ["key", "Stripe"]
+id = "stripe"
+
+[[rules]]
+description = "Generic Private Key"
+regex = '''-----BEGIN ((EC|PGP|DSA|RSA|OPENSSH) )?PRIVATE KEY( BLOCK)?-----'''
+tags = ["key", "Cert"]
+id = "private-key"
+
+[[rules]]
+description = "Generic API Key"
+regex = '''(?i)(api_key|apikey|secret|token)(.{0,20})?['\"][0-9a-zA-Z]{16,45}['\"]'''
+tags = ["key", "Generic"]
+id = "generic-api-key"
+
+[[rules]]
+description = "Heroku API Key"
+regex = '''(?i)heroku(.{0,20})?['"][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}['"]'''
+tags = ["key", "Heroku"]
+id = "heroku"
+
+[[rules]]
+description = "Mailchimp API Key"
+regex = '''[0-9a-f]{32}-us[0-9]{1,2}'''
+tags = ["key", "Mailchimp"]
+id = "mailchimp"
+
+[[rules]]
+description = "Twilio API Key"
+regex = '''SK[0-9a-fA-F]{32}'''
+tags = ["key", "Twilio"]
+id = "twilio"
+
+[[rules]]
+description = "Generic Password"
+regex = '''(?i)(password|passwd|pass|pwd|token)(.{0,20})?['"][0-9a-zA-Z\-_\=+!@#$%^&*()]{8,120}['"]'''
+tags = ["key", "Password"]
+id = "generic-password"
+
+[allowlist]
+description = "Global allowlist"
+paths = [
+    '''node_modules''',
+    '''dist''',
+    '''build''',
+    '''\.(jpg|jpeg|png|gif|svg|webp|ico)$''',
+    '''\.lock$''',
+    '''package-lock\.json'''
+]
+regexes = [
+    '''GITLEAKS_PLACEHOLDER'''
+]

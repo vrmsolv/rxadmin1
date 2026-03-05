@@ -1,0 +1,147 @@
+name: "CI: Lint → NVD Dependency-Check → Build → CodeQL → Deploy"
+
+on:
+  workflow_call:
+    inputs:
+      dist-path:
+        required: false
+        type: string
+        default: 'dist'
+      cloudfront-distribution-id:
+        required: false
+        type: string
+      invalidate-paths:
+        required: false
+        type: string
+        default: '/*'
+      fail-on-cvss:
+        required: false
+        type: string
+        default: '0'
+      skip-dependency-check:
+        required: false
+        type: string
+        default: 'true'
+
+permissions:
+  contents: read
+  id-token: write
+
+defaults:
+  run:
+    working-directory: frontend
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Run lint
+        continue-on-error: true
+        run: if npm run | grep -q "lint"; then npm run lint; else echo "No lint script"; fi
+
+  dependency-check:
+    needs: lint
+    runs-on: ubuntu-latest
+    if: ${{ inputs.skip-dependency-check != 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v2
+      - name: Build project with Maven
+        run: mvn clean install
+      - name: Depcheck
+        uses: dependency-check/Dependency-Check_Action@main
+        id: Depcheck
+        with:
+          project: 'test'
+          path: '.'
+          format: 'HTML'
+          out: 'reports' # this is the default, no need to specify unless you wish to override it
+          args: >
+            --failOnCVSS 7
+            --enableRetired
+      - name: Upload Test results
+        uses: actions/upload-artifact@master
+        with:
+           name: Depcheck report
+           path: ${{github.workspace}}/reports
+
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Create .env.production file
+        # This step creates the file and appends the variables
+        run: |
+          echo "VITE_API_URL=${{ vars.VITE_API_URL }}" > .env.production
+          echo "VITE_APP_NAME=${{ vars.VITE_APP_NAME }}" >> .env.production
+          echo "VITE_APP_VERSION=${{ vars.VITE_APP_VERSION }}" >> .env.production
+          
+          echo "Successfully created .env.production with the following variables:"
+          
+      - name: Build
+        run: if npm run | grep -q "build"; then npm run build; else echo "No build script"; fi
+
+      - name: Archive assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: built-assets
+          path: ${{ github.workspace }}/frontend/dist
+  deploy:
+    needs: [build, dependency-check]
+    # This allows deployment if build is successful, even if dependency-check is skipped
+    if: |
+      always() && 
+      needs.build.result == 'success' && 
+      needs.dependency-check.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Download built assets
+        uses: actions/download-artifact@v4
+        with:
+          name: built-assets
+          path: ${{ github.workspace }}/dist-files
+
+      - name: Sync to S3
+        run: |
+          # We sync 'dist-files/' directly because upload-artifact v4 
+          # flattens the directory structure provided in the 'path' input
+          ls -R ${{ github.workspace }}/dist-files
+          aws s3 sync ${{ github.workspace }}/dist-files/ "s3://${{ secrets.S3_BUCKET }}" --region ${{ secrets.AWS_REGION }} --delete
+
+      - name: Invalidate CloudFront
+        env:
+          DIST_ID: ${{ secrets.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+        if: ${{ env.DIST_ID != '' }}
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "$DIST_ID" \
+            --paths "${{ inputs.invalidate-paths || '/*' }}" \
+            --region ${{ secrets.AWS_REGION }}
